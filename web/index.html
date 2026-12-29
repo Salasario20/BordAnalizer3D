@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' blob: data:">
+<meta name="bord" content="__CHAVE__">
+<title>BordAnalizer3D</title>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="topo">
+  <h1>BordAnalizer3D</h1>
+  <span id="nome-placa" class="suave"></span>
+  <span class="mola"></span>
+  <div id="busca" hidden>
+    <input id="b-texto" type="search" autocomplete="off" spellcheck="false" placeholder="Buscar componente ou rede (Ctrl+F)" aria-label="Buscar componente ou rede" role="combobox" aria-expanded="false" aria-controls="achados">
+    <div id="achados" role="listbox" hidden></div>
+  </div>
+  <span class="selo" title="O programa abre os arquivos só para leitura">Somente leitura</span>
+  <span id="b-paineis" class="grupo" hidden>
+    <button id="b-sch" class="botao" aria-pressed="true" title="Mostrar ou ocultar o esquema">Esquema</button>
+    <button id="b-dados" class="botao" aria-pressed="true" title="Mostrar ou ocultar o painel de dados">Dados</button>
+    <button id="b-camadas" class="botao" aria-pressed="true" title="Mostrar ou ocultar o painel de camadas">Camadas</button>
+  </span>
+  <button id="b-config" class="botao">Configurações</button>
+  <button id="b-abrir" class="botao principal">Abrir placa</button>
+</header>
+
+<section id="inicio">
+  <div class="cartaz">
+    <h2>Esquema e placa em 3D, lado a lado</h2>
+    <p>Abra o arquivo da placa. O esquema do mesmo projeto é carregado junto, e a seleção em um lado é repetida no outro.</p>
+    <button id="b-abrir2" class="botao principal grande">Abrir placa</button>
+    <p class="formatos">KiCad, Altium, Eagle, ODB++ e IPC-2581. O arquivo também pode ser arrastado para esta janela.</p>
+    <div id="recentes" hidden>
+      <h3>Abertos recentemente</h3>
+      <div id="lista-recentes"></div>
+    </div>
+  </div>
+</section>
+
+<main id="trabalho" hidden>
+  <section id="esquema" aria-label="Esquema">
+    <div class="barra">
+      <b id="esq-nome">Esquema</b>
+      <select id="esq-folha" aria-label="Folha do esquema" hidden></select>
+      <span class="mola"></span>
+      <button id="esq-caber" class="botao pequeno" title="Mostrar a folha inteira">Enquadrar</button>
+      <button id="esq-abrir" class="botao pequeno" title="Escolher outro arquivo de esquema">Abrir esquema</button>
+    </div>
+    <div class="area">
+      <canvas id="esq-tela" tabindex="0" aria-label="Desenho do esquema"></canvas>
+      <div id="esq-aviso" class="aviso" hidden></div>
+    </div>
+  </section>
+  <div id="divisoria" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Divisória entre o esquema e a placa" title="Arraste para mudar a largura. Dois cliques dividem ao meio."></div>
+  <section id="palco" aria-label="Placa em 3D">
+    <canvas id="tela" aria-label="Placa em 3D"></canvas>
+    <div id="sem3d" class="aviso" hidden><p>Este computador não ofereceu aceleração 3D ao programa. O esquema e os dados continuam disponíveis.</p></div>
+    <div id="vistas" class="grupo">
+      <button class="botao pequeno" data-v="3d">3D</button>
+      <button class="botao pequeno" data-v="cima">De cima</button>
+      <button class="botao pequeno" data-v="baixo">De baixo</button>
+    </div>
+    <div id="estado-3d" role="status"></div>
+  </section>
+
+  <div id="hud-dados" class="hud" role="region" aria-label="Dados" hidden>
+    <div class="h-topo"><h3>Dados</h3><span class="mola"></span>
+      <button class="h-bt h-rec" title="Recolher ou expandir" aria-label="Recolher ou expandir">–</button>
+      <button class="h-bt h-fec" title="Fechar o painel" aria-label="Fechar o painel">×</button></div>
+    <div id="d-corpo" class="h-corpo"></div>
+  </div>
+
+  <div id="hud-camadas" class="hud" role="region" aria-label="Camadas" hidden>
+    <div class="h-topo"><h3>Camadas</h3><span class="mola"></span>
+      <button class="h-bt h-rec" title="Recolher ou expandir" aria-label="Recolher ou expandir">–</button>
+      <button class="h-bt h-fec" title="Fechar o painel" aria-label="Fechar o painel">×</button></div>
+    <div class="h-corpo">
+      <label class="rotulo" for="c-sep">Separar camadas</label>
+      <div class="linha"><input id="c-sep" type="range" min="0" max="100" value="0" step="1"><b id="c-sep-v">0 %</b></div>
+      <div class="sec"><span>Cobre</span><button id="c-todas" class="link">Mostrar todas</button></div>
+      <div id="c-lista"></div>
+      <div class="sec"><span>Exibição</span></div>
+      <label class="op"><input type="checkbox" id="v-pecas" checked> Componentes</label>
+      <label class="op"><input type="checkbox" id="v-nomes" checked> Referências</label>
+      <label class="op"><input type="checkbox" id="v-serigrafia" checked> Serigrafia</label>
+      <label class="op"><input type="checkbox" id="v-mascara" checked> Máscara de solda</label>
+      <label class="op"><input type="checkbox" id="v-substrato" checked> Substrato</label>
+      <label class="op"><input type="checkbox" id="v-cores"> Uma cor por camada</label>
+      <label class="rotulo" for="c-cor">Cor da máscara</label>
+      <select id="c-cor"><option value="azul">Azul</option><option value="verde">Verde</option><option value="preta">Preta</option><option value="vermelha">Vermelha</option><option value="branca">Branca</option></select>
+    </div>
+  </div>
+</main>
+
+<div id="fundo" hidden><div id="janela" role="dialog" aria-modal="true" aria-labelledby="jan-t"></div></div>
+<div id="espera" hidden><div><span class="giro"></span><div><div id="espera-t"></div><small id="espera-s" class="suave"></small></div></div></div>
+<div id="recado" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+[package]
+name = "bordanalizer3d"
+version = "0.2.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Esquema e placa em 3D, lado a lado, camada por camada. Somente leitura."
+
+[[bin]]
+name = "BordAnalizer3D"
+path = "src/main.rs"
+
+[features]
+default = ["janela"]
+# a janela nativa; sem ela o programa só atende pelo navegador (usado nos testes sem monitor)
+janela = ["dep:wry", "dep:tao", "dep:rfd"]
+
+[dependencies]
+i_overlay = "9"
+rayon = "1"
+roxmltree = "0.21"
+cfb = "0.17"
+flate2 = "1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+lzma-rs = "0.3"
+tar = { version = "0.4", default-features = false }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+fancy-regex = "0.14"
+tiny_http = "0.12"
+include_dir = "0.7"
+unicode-normalization = "0.1"
+encoding_rs = "0.8"
+base64 = "0.22"
+sha2 = "0.10"
+wry = { version = "0.50", optional = true }
+tao = { version = "0.32", optional = true }
+rfd = { version = "0.15", optional = true, default-features = false, features = ["gtk3"] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+
+[profile.dev]
+opt-level = 1

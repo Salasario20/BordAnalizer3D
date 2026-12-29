@@ -1,42 +1,57 @@
 """Todos os textos que o programa pode mostrar, em português, e quais faltam em cada idioma.
 
-Uso: python tools/textos.py            lista o que falta traduzir
+Uso: python tools/textos.py            lista o que falta traduzir e o que sobra em cada catálogo
      python tools/textos.py --todos    lista tudo
+Sai com código 1 quando falta ou sobra algum texto.
 """
-import ast
 import glob
 import json
 import os
 import re
 import sys
+from html import unescape
 
 RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-sys.path.insert(0, RAIZ)
+IDIOMAS = ("en", "de", "fr")
+IGUAIS = re.compile(r"\{\d\}|\b(mm|mm²|nH|pF|mV|mA|mW|V|A|W|MHz|GHz|µm|C|K|Hz|FR4|GND|CI|USB|CAN|LED|OK|KiCad|Altium|PDF|m)\b")
 
 
-def do_python():
-    for arq in sorted(glob.glob(os.path.join(RAIZ, "bordanalizer", "*.py"))):
+def ler(*partes):
+    with open(os.path.join(RAIZ, *partes), encoding="utf-8") as f:
+        return f.read()
+
+
+def sem_texto(t):
+    """Só lacunas, unidades e siglas: igual em qualquer idioma."""
+    return not any(c.isalpha() for c in IGUAIS.sub("", t))
+
+
+def literal(s):
+    """Texto de uma constante do Rust."""
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), s)
+
+
+def do_rust():
+    for arq in sorted(glob.glob(os.path.join(RAIZ, "src", "**", "*.rs"), recursive=True)):
         with open(arq, encoding="utf-8") as f:
-            for n in ast.walk(ast.parse(f.read())):
-                if isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("T", "tr", "diz") and n.args:
-                    for c in ([n.args[0]] if not isinstance(n.args[0], ast.IfExp) else [n.args[0].body, n.args[0].orelse]):
-                        if isinstance(c, ast.Constant) and isinstance(c.value, str):
-                            yield c.value
+            t = "\n".join(l for l in f.read().splitlines() if not l.lstrip().startswith("//"))
+        yield from (literal(m) for m in re.findall(r'\b(?:t|erro)!\(\s*"((?:[^"\\]|\\.)*)"', t))
 
 
 def das_tabelas():
     """Textos guardados em tabela e traduzidos na hora de mostrar."""
-    from bordanalizer import abrir, ipc2581, pecas
-    yield from ("Esquemas", "Placas", "Todos", ipc2581.MENU, abrir.DE_GERBER, "Componente")
-    yield from pecas.NOMES.values()
+    yield from ("Esquemas", "Todos")
+    pecas = ler("src", "pecas.rs")
+    yield from re.findall(r'=> "([^"]+)"', pecas[pecas.index("pub fn nome_do_tipo"):pecas.index("}", pecas.index("pub fn nome_do_tipo"))])
+    abrir = ler("src", "abrir.rs")
+    yield from re.findall(r'\("([^"]+)", &\[', abrir[abrir.index("pub const FILTRO"):abrir.index("];", abrir.index("pub const FILTRO"))])
+    yield re.search(r'pub const MENU: &str = "([^"]+)"', ler("src", "leitores", "ipc2581.rs")).group(1)
 
 
 def da_tela():
-    from html import unescape
-    web = os.path.join(RAIZ, "bordanalizer", "web")
-    with open(os.path.join(web, "fonte", "app.js"), encoding="utf-8") as f:
-        js = f.read()
+    js = ler("tela", "app.js")
     yield from (m.replace("\\'", "'") for m in re.findall(r"tr\('((?:[^'\\]|\\.)*)'\)", js))
+    yield from (m.replace("\\'", "'") for m in re.findall(r"const SEM_PROGRAMA = '((?:[^'\\]|\\.)*)'", js))
     for m in re.finditer(r"tr`", js):
         i, k, s = m.end(), 0, ""
         while js[i] != "`":
@@ -49,20 +64,17 @@ def da_tela():
             else:
                 s, i = s + js[i], i + 1
         yield s
-    with open(os.path.join(web, "index.html"), encoding="utf-8") as f:
-        corpo = f.read().split("<body>")[1]
+    corpo = ler("web", "index.html").split("<body>")[1]
     yield from (unescape(t).strip() for t in re.findall(r">([^<>]+)<", corpo))
     yield from (unescape(t) for t in re.findall(r'(?:title|placeholder|aria-label)="([^"]+)"', corpo))
 
 
 def todos():
-    from bordanalizer.idioma import sem_texto
-    return [t for t in dict.fromkeys([*do_python(), *das_tabelas(), *da_tela()]) if t and not sem_texto(t)]
+    return [t for t in dict.fromkeys([*do_rust(), *das_tabelas(), *da_tela()]) if t and not sem_texto(t)]
 
 
 def faltam(idioma):
-    with open(os.path.join(RAIZ, "bordanalizer", "idiomas", f"{idioma}.json"), encoding="utf-8") as f:
-        ja = json.load(f)
+    ja = json.loads(ler("idiomas", f"{idioma}.json"))
     usados = todos()
     return [t for t in usados if t not in ja], [t for t in ja if t not in set(usados)]
 
@@ -70,7 +82,10 @@ def faltam(idioma):
 if __name__ == "__main__":
     if "--todos" in sys.argv:
         print(json.dumps(todos(), ensure_ascii=False, indent=0))
-    else:
-        for i in ("en", "de"):
-            falta, sobra = faltam(i)
-            print(f"{i}: {len(falta)} sem tradução, {len(sobra)} sem uso", *falta, *(f"(sem uso) {x}" for x in sobra), sep="\n  ")
+        sys.exit(0)
+    ruim = 0
+    for i in IDIOMAS:
+        falta, sobra = faltam(i)
+        ruim += len(falta) + len(sobra)
+        print(f"{i}: {len(falta)} sem tradução, {len(sobra)} sem uso", *falta, *(f"(sem uso) {x}" for x in sobra), sep="\n  ")
+    sys.exit(1 if ruim else 0)
