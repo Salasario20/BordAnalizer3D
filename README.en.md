@@ -25,7 +25,7 @@ You open the board file. The schematic of the same project is loaded with it.
 |---|---|
 | **Cross-selection** | Click a component, pin or track, in the schematic or on the board. The other side goes to the same item and highlights it. |
 | **Layers** | Every copper layer is shown in 3D, including the inner ones. Each can be switched on, off or isolated. |
-| **Spread layers** | A slider moves the layers apart. The selected net is shown on every layer, with the vias that carry it from one to the next. |
+| **Separate layers** | A slider moves the layers apart. The selected net is shown on every layer, with the vias that carry it from one to the next. |
 | **Item data** | A floating panel shows the pins and nets of a component, where a net goes and the copper measurements. |
 | **Search** | `Ctrl+F` finds a component or net by name or value. |
 | **Read-only** | The board and schematic files are never changed. The program has no editing function, and no artificial intelligence touching the board. |
@@ -72,7 +72,7 @@ If you prefer not to install, download the `.zip` from the same page, extract it
 1. **Open board** (or drag the file onto the window).
 2. Click a component in the schematic. The board goes to it and the **Data** panel lists its pins.
 3. Click a pin row. The pin is marked on both sides. Click the net name to follow the net.
-4. In the **Layers** panel, move **Spread layers** and use **Isolate** to see a single layer.
+4. In the **Layers** panel, move **Separate layers** and use **Isolate** to see a single layer.
 
 The [user guide](docs/guia.en.md) explains every part of the screen, with images.
 

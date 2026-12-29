@@ -1,6 +1,6 @@
 # Guia de uso
 
-[Voltar ao início](../README.md)
+[Voltar ao início](../README.md) · [English](guia.en.md) · [Deutsch](guia.de.md) · [Français](guia.fr.md)
 
 ## Sumário
 
@@ -193,8 +193,7 @@ Selecionar um item reabre o painel **Dados**, caso ele esteja fechado.
 | Opção | Efeito |
 |---|---|
 | Escala da interface | De 60 % a 200 % |
-| Idioma | Português, inglês ou alemão |
-| Modo de vídeo | OpenGL ou Direct3D. Vale na próxima abertura. Troque se a imagem 3D aparecer incompleta |
+| Idioma | Português, inglês, alemão ou francês |
 | Painéis | Devolve os painéis ao lugar de fábrica |
 
 ![Tela em alemão](img/20-de.png)
@@ -222,7 +221,8 @@ Selecionar um item reabre o painel **Dados**, caso ele esteja fechado.
 | O Gerber contém só o desenho do cobre | Gerber não informa componentes nem redes. Abra o arquivo da placa, ou exporte em ODB++ ou IPC-2581 |
 | N componentes sem modelo 3D | O projeto não indica modelo para esses componentes, ou o arquivo do modelo não foi encontrado. A forma mostrada é simplificada |
 | Este computador não ofereceu aceleração 3D | O 3D fica indisponível. O esquema e os dados continuam funcionando. Atualize o driver de vídeo |
-| A imagem 3D aparece incompleta ou pisca | **Configurações > Modo de vídeo**, escolha o outro modo e abra o programa de novo |
+| O programa não respondeu | A tela perdeu o contato com o programa. Feche a janela e abra o BordAnalizer3D de novo |
+| A tela abriu no navegador, e não em uma janela própria | O WebView2 não está presente neste Windows. O programa funciona pelo navegador. Para ter a janela própria, instale o [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) |
 
 Se o programa não abrir, o arquivo `registro.txt` na pasta de dados traz o motivo.
 
@@ -232,10 +232,11 @@ Pasta `%APPDATA%\BordAnalizer3D` (no Linux, `~/.config/BordAnalizer3D`):
 
 | Arquivo | Conteúdo |
 |---|---|
-| `opcoes.json` | Idioma, escala, modo de vídeo, cor da máscara, divisória e painéis |
+| `opcoes.json` | Idioma, escala, cor da máscara, divisória e painéis |
 | `recentes.json` | As últimas 6 placas abertas |
 | `esquemas.json` | O esquema escolhido à mão para cada placa |
 | `pecas3d/` | Modelos 3D já convertidos, para abrir mais rápido na próxima vez |
 | `registro.txt`, `registro-anterior.txt` | Mensagens da última e da penúltima abertura |
+| `navegador/` | Dados do WebView2 (memória temporária da tela) |
 
 Nenhum arquivo é criado ou alterado na pasta do projeto.

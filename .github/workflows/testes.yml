@@ -1,5 +1,5 @@
 # A cada envio: testes, autoteste e a janela de verdade, em Linux e em Windows.
-# No ramo principal, o Windows também monta o instalador e publica a versão quando ela ainda não existe.
+# Depois, o Windows monta o instalador, instala e confere. A versão só é publicada quando o envio pede: [publicar] na mensagem.
 name: Testes
 
 on:
@@ -7,6 +7,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: "Publicar a versão do Cargo.toml na página de versões"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,8 +59,12 @@ jobs:
         run: |
           ./target/release/BordAnalizer3D --resumo testes/Sniffer-CAN.kicad_pcb | tee resumo.json
           grep -q '"nome":"Sniffer-CAN"' resumo.json
-          ./target/release/BordAnalizer3D --esquema testes/Sniffer-CAN.kicad_pcb | head -c 300
-          ./target/release/BordAnalizer3D --modelos testes/Sniffer-CAN.kicad_pcb | head -c 300
+          ./target/release/BordAnalizer3D --esquema testes/Sniffer-CAN.kicad_pcb > esquema.json
+          grep -q '"arquivo":"Sniffer-CAN.kicad_sch"' esquema.json
+          ./target/release/BordAnalizer3D --modelos testes/Sniffer-CAN.kicad_pcb > modelos.json
+          grep -q '"usos":\[{' modelos.json
+          ./target/release/BordAnalizer3D --cena testes/quatro_camadas.kicad_pcb > cena.json
+          grep -q '"nome":"In1.Cu"' cena.json
 
       # abre a janela de verdade com uma placa e espera a tela avisar que a placa foi montada
       - name: Janela com a placa aberta (Windows)
@@ -147,8 +156,9 @@ jobs:
           path: saida/*
           retention-days: 30
 
+      # só publica quando a mensagem do envio traz [publicar], ou quando o fluxo é disparado à mão com a opção marcada
       - name: Publica a versão, se ainda não existe
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (contains(github.event.head_commit.message, '[publicar]') || inputs.publicar)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

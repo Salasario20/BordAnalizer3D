@@ -48,13 +48,21 @@ fn conferir(args: &[String]) -> Result<serde_json::Value, erro::Erro> {
     Ok(r)
 }
 
+/// Escreve na saída sem derrubar o programa quando quem lê fecha antes do fim (`| head`).
+fn imprimir(texto: &str) {
+    use std::io::Write;
+    let mut s = std::io::stdout().lock();
+    let _ = writeln!(s, "{texto}");
+    let _ = s.flush();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() > 2 && matches!(args[1].as_str(), "--esquema" | "--cena" | "--peca" | "--rede" | "--resumo" | "--modelos" | "--trilhas") {
         match conferir(&args) {
-            Ok(v) => println!("{}", serde_json::to_string(&v).unwrap()),
+            Ok(v) => imprimir(&serde_json::to_string(&v).unwrap_or_default()),
             Err(e) => {
-                println!("{}", serde_json::json!({ "erro": e.0 }));
+                imprimir(&serde_json::json!({ "erro": e.0 }).to_string());
                 std::process::exit(2);
             }
         }
@@ -62,9 +70,9 @@ fn main() {
     }
     if args.len() > 2 && args[1] == "--despejar" {
         match abrir::abrir_placa(&args[2], &std::env::temp_dir().to_string_lossy(), &|_| {}) {
-            Ok(p) => println!("{}", serde_json::to_string(&despejo::resumo(&p, !args.contains(&"--sem-cobre".to_string()))).unwrap()),
+            Ok(p) => imprimir(&serde_json::to_string(&despejo::resumo(&p, !args.contains(&"--sem-cobre".to_string()))).unwrap_or_default()),
             Err(e) => {
-                println!("{}", serde_json::json!({ "erro": e.0 }));
+                imprimir(&serde_json::json!({ "erro": e.0 }).to_string());
                 std::process::exit(2);
             }
         }
