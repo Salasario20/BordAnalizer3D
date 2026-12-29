@@ -43,7 +43,8 @@ re!(re_formas, r"([^\\/]+\.3dshapes[\\/][^\\/]+)$");
 /// A biblioteca que acompanha o programa: fica ao lado do executável.
 pub fn biblioteca_padrao() -> PathBuf {
     let ao_lado = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.join("pecas3d.zip")));
-    match (ao_lado, std::env::var_os("BORD_PECAS3D")) {
+    // variável vazia vale como variável ausente
+    match (ao_lado, std::env::var_os("BORD_PECAS3D").filter(|v| !v.is_empty())) {
         (_, Some(v)) => PathBuf::from(v),
         (Some(p), None) => p,
         (None, None) => PathBuf::from("pecas3d.zip"),

@@ -151,7 +151,7 @@ jobs:
           $i = Start-Process -FilePath "saida\BordAnalizer3D-Setup-$env:VERSAO.exe" -ArgumentList "/S", "/D=$destino" -Wait -PassThru
           if ($i.ExitCode -ne 0) { throw "O instalador devolveu $($i.ExitCode)." }
           Get-ChildItem $destino
-          $env:BORD_PECAS3D = ""
+          Remove-Item Env:BORD_PECAS3D
           $saida = Join-Path $env:RUNNER_TEMP "autoteste.txt"
           Start-Process -FilePath (Join-Path $destino "BordAnalizer3D.exe") -ArgumentList "--autoteste" -Wait -RedirectStandardOutput $saida
           Get-Content $saida
