@@ -1,97 +1,146 @@
 # Desenvolvimento
 
-[Voltar ao início](../README.md)
+[Voltar ao início](../README.md) · [English](desenvolvimento.en.md)
 
-## Rodar pelo código
+## Compilar e rodar
 
-Requisitos: Python 3.12 ou posterior e o Rust ([rustup.rs](https://rustup.rs)).
+Requisito: o Rust estável atual ([rustup.rs](https://rustup.rs)). O projeto é compilado e testado com a versão 1.100.
+
+| Sistema | O que mais instalar |
+|---|---|
+| Windows | Nada. O WebView2 já faz parte do Windows 11 e do Windows 10 atualizado |
+| Linux (Debian, Ubuntu) | `sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev` |
+| macOS | Nada. A janela usa o WebKit do sistema. Esta plataforma compila, mas não é testada |
 
 ```sh
-pip install -r requirements-dev.txt
-python tools/compilar_nucleo.py        # compila nativo/ para este computador
-python main.py                         # abre o programa
-python main.py caminho/da/placa.kicad_pcb
-python main.py --autoteste             # confere a instalação
+cargo run --release                                    # abre o programa
+cargo run --release -- testes/Sniffer-CAN.kicad_pcb    # abre já com uma placa
+cargo run --release -- --autoteste                     # confere se o programa está inteiro
 ```
 
-O arquivo `bordanalizer/web/app.js` já vem pronto no repositório. Ele só precisa ser gerado de novo quando algo em `bordanalizer/web/fonte/` muda.
+O arquivo `web/app.js` já vem pronto no repositório. Ele só precisa ser gerado de novo quando algo em `tela/` muda.
+
+A biblioteca de modelos 3D (`dados/pecas3d.zip`, 70 MB) é procurada ao lado do executável. Rodando pelo `cargo`, aponte para ela:
+
+```sh
+BORD_PECAS3D=dados/pecas3d.zip cargo run --release -- testes/Sniffer-CAN.kicad_pcb
+```
+
+Sem ela o programa funciona, e os componentes sem modelo no projeto aparecem com a forma simplificada.
 
 ## Estrutura
 
 | Pasta ou arquivo | Conteúdo |
 |---|---|
-| `main.py` | Entrada do programa |
-| `bordanalizer/abrir.py` | Decide o leitor pelo conteúdo do arquivo |
-| `bordanalizer/kicad_pcb.py`, `altium.py`, `eagle.py`, `odb.py`, `ipc2581.py` | Um leitor de placa por formato |
-| `bordanalizer/modelo.py` | Modelo comum da placa |
-| `bordanalizer/geometria.py` | Cobre por camada e rede |
-| `bordanalizer/cena.py` | Formas para o 3D, com todas as camadas |
-| `bordanalizer/dados.py` | Dados do componente e da rede para o painel |
-| `bordanalizer/esquema.py`, `esquema_outros.py` | Leitura do esquema e ligação com a placa |
-| `bordanalizer/modelos.py` | Modelos 3D dos componentes |
-| `bordanalizer/sessao.py` | Placa aberta, esquema e o que fica guardado |
-| `bordanalizer/janela.py` | Janela Qt e ponte com a tela |
-| `bordanalizer/idioma.py`, `idiomas/` | Textos em português, inglês e alemão |
-| `bordanalizer/web/fonte/` | Código da tela: `app.js`, `palco.js`, `esquema.js`, `leitor.js`, `malha.js` |
-| `nativo/` | Biblioteca em Rust |
-| `testes/` | Testes automáticos e placas de teste |
-| `tools/` | Geração da tela, da biblioteca, das imagens e do instalador |
+| `src/main.rs` | Entrada do programa e os modos da linha de comando |
+| `src/abrir.rs` | Decide o leitor pelo conteúdo do arquivo |
+| `src/leitores/` | Um leitor de placa por formato: `kicad.rs`, `altium.rs`, `eagle.rs`, `odb.rs`, `ipc2581.rs`. `malhas.rs` preenche planos que o arquivo traz vazios |
+| `src/modelo.rs` | Modelo comum da placa |
+| `src/geo.rs`, `src/cobre.rs` | Operações com polígonos e cobre unido por camada e rede |
+| `src/cena.rs` | Formas para o 3D, com todas as camadas |
+| `src/dados.rs` | Dados do componente e da rede para o painel |
+| `src/esquema/` | Leitura do esquema (`kicad.rs`, `altium.rs`, `eagle.rs`) e ligação com a placa (`mod.rs`) |
+| `src/modelos.rs` | Modelos 3D dos componentes |
+| `src/sessao.rs` | Placa aberta, esquema e o que fica guardado |
+| `src/ponte.rs` | Os pedidos da tela |
+| `src/servidor.rs` | Servidor HTTP local que atende a tela |
+| `src/janela.rs` | Janela nativa (recurso `janela` do Cargo, ligado por padrão) |
+| `src/idioma.rs`, `idiomas/` | Textos em português, inglês, alemão e francês |
+| `src/testes.rs` | Testes automáticos |
+| `tela/` | Código da tela: `app.js`, `palco.js`, `esquema.js`, `leitor.js`, `malha.js` |
+| `web/` | O que a tela carrega, e que vai dentro do executável: `index.html`, `estilo.css`, `app.js` gerado, fontes e o leitor de STEP |
+| `dados/` | Biblioteca de modelos 3D, letras da serigrafia e o ícone da janela |
+| `testes/` | Placas de teste |
+| `tools/` | Geração da tela, textos, teste da tela, instalador e comparação entre versões |
+
+[Como funciona](como-funciona.md) explica o papel de cada parte.
+
+## Modos da linha de comando
+
+| Comando | O que faz |
+|---|---|
+| `BordAnalizer3D [ARQUIVO]` | Abre a janela, com a placa se houver |
+| `--servidor [--porta N] [--chave C] [--pasta DIR] [ARQUIVO]` | Não abre janela: escreve o endereço e atende a tela pelo navegador. Usado no teste da tela |
+| `--pasta DIR` | Usa outra pasta de dados no lugar de `%APPDATA%\BordAnalizer3D` |
+| `--autoteste` | Lê uma placa mínima, monta o 3D, confere os dados, os arquivos da tela e a biblioteca de modelos |
+| `--resumo ARQUIVO` | Resumo da placa, em JSON |
+| `--despejar ARQUIVO [--sem-cobre]` | Tudo o que o leitor tirou do arquivo, resumido, e a área de cobre por camada e rede |
+| `--cena ARQUIVO` | A cena 3D que a tela recebe |
+| `--esquema ARQUIVO [ESQUEMA]` | O esquema já ligado à placa |
+| `--peca ARQUIVO REF` e `--rede ARQUIVO REDE [X Y CAMADA]` | O que o painel **Dados** mostra |
+| `--modelos ARQUIVO` | O modelo 3D escolhido para cada componente |
+| `--trilhas ARQUIVO` | As trilhas, com camada e rede |
+| `--versao` | A versão |
+
+No Windows o executável é do tipo "janela", sem console. A saída desses modos aparece quando é redirecionada: `BordAnalizer3D.exe --resumo placa.kicad_pcb > resumo.json`.
+
+Com a variável `BORD_DEPURAR` definida, a janela aceita as ferramentas de desenvolvedor do navegador embutido (botão direito, **Inspecionar**).
 
 ## Testes
 
 ```sh
-python -m pytest testes        # 31 testes, cerca de 2 segundos
-cargo test --release           # dentro de nativo/
-python tools/textos.py         # textos sem tradução: tem de mostrar 0 e 0
+cargo test --release           # 37 testes, menos de 1 segundo depois de compilado
+python tools/textos.py         # textos sem tradução: tem de mostrar 0 e 0 nos três idiomas
+python tools/conferir_links.py # links e imagens da documentação
 ```
 
-Os testes de `testes/test_tudo.py` cobrem a leitura, a cena com camadas internas, os dados do componente e da rede, o ponto clicado, o esquema, as opções guardadas, os arquivos recusados e as traduções. As medidas da rede são conferidas contra números extraídos do arquivo por um caminho independente.
+Os testes de `src/testes.rs` cobrem a leitura, a cena com camadas internas, os dados do componente e da rede, o ponto clicado, o esquema, as opções guardadas, os arquivos recusados ou cortados, as traduções e os pedidos da tela. As medidas da rede são conferidas contra números extraídos do arquivo por um caminho independente do leitor.
 
-### Conferência da tela
+A cada envio para o GitHub, o fluxo `.github/workflows/testes.yml` roda em Linux e em Windows: os testes, o autoteste, os modos de conferência e **a janela de verdade**, que abre uma placa e só passa quando a tela avisa que montou os 43 componentes. Depois, no Windows, monta o instalador, instala em uma pasta de teste e roda o autoteste do programa instalado.
+
+### Teste da tela
 
 ```sh
+pip install PySide6
 xvfb-run -a -s "-screen 0 1700x1000x24" python tools/prints.py [PLACA_DE_4_CAMADAS]
 ```
 
-`tools/prints.py` abre o programa de verdade, sem monitor, e confere 27 comportamentos: seleção nos dois lados, clique em trilhas reais das duas faces e de uma camada interna, painéis, busca, camadas e idiomas. No fim, grava as imagens de `docs/img/`.
+`tools/prints.py` sobe o programa no modo `--servidor`, abre a tela em um navegador sem monitor e confere 30 comportamentos: seleção nos dois lados, clique em trilhas reais das duas faces e de uma camada interna, painéis, busca, camadas, atualização quando a placa é salva de novo e os quatro idiomas. No fim, grava as imagens de `docs/img/`. O PySide6 entra só aqui, como navegador de teste.
+
+### Comparação com a versão 0.1
+
+`tools/comparar_versoes.py` roda a versão em Python e esta para o mesmo arquivo e compara o resultado campo a campo. As instruções estão no começo do arquivo. Vale usar ao mexer em um leitor: a versão 0.1 continua no histórico do Git (`8264bff`).
 
 ## Gerar a tela
 
-Requisitos: Node.js, com `three` e `esbuild` instalados em uma pasta qualquer.
+Requisito: Node.js.
 
 ```sh
-mkdir /tmp/t3 && cd /tmp/t3 && npm install three esbuild
-sh tools/tela.sh /tmp/t3
+mkdir /tmp/t3 && cd /tmp/t3 && npm install three@0.188.0 esbuild@0.28.2
+sh tools/tela.sh /tmp/t3          # escreve web/app.js
 ```
 
-## Biblioteca em Rust
-
-`nativo/` contém o leitor do texto do KiCad (parênteses aninhados), que devolve o conteúdo em JSON. O Python chama a biblioteca por `ctypes` (`bordanalizer/nucleo.py`).
-
-```sh
-sh tools/nativo.sh                # Linux: gera libnucleo.so e, com o mingw, nucleo.dll
-python tools/compilar_nucleo.py   # qualquer sistema: gera a biblioteca do próprio computador
-```
+As versões estão em `tela/package.json`. Depois de gerar, compile de novo: os arquivos de `web/` entram no executável na compilação.
 
 ## Textos e idiomas
 
-O texto em português é a chave. No Python, `T("Texto com {0}", valor)`. Na tela, `tr('Texto')` ou ``tr`Texto com ${valor}` ``. Os textos fixos de `index.html` são traduzidos na carga.
+O texto em português é a chave. No Rust, `t!("Texto com {0}", valor)` e `erro!("Mensagem com {0}", valor)`. Na tela, `tr('Texto')` ou ``tr`Texto com ${valor}` ``. Os textos fixos de `index.html` são traduzidos na carga.
 
-Depois de criar ou mudar um texto, inclua a tradução em `bordanalizer/idiomas/en.json` e `de.json`. `python tools/textos.py` lista o que falta e o que sobrou.
+Depois de criar ou mudar um texto, inclua a tradução em `idiomas/en.json`, `de.json` e `fr.json`. `python tools/textos.py` lista o que falta e o que sobrou, e o fluxo de testes falha se houver algum.
 
 Regras de redação dos textos do programa: termos técnicos, frase iniciada por maiúscula, voz impessoal e mensagem que diga o que fazer.
 
 ## Instalador do Windows
 
-O instalador é montado no Linux com o NSIS.
+### No GitHub
 
-1. Prepare uma pasta `runtime` com o Python do Windows (pacote "embeddable" ou cópia de uma instalação) e as bibliotecas de `requirements.txt` instaladas em `Lib/site-packages`.
-2. Coloque `pecas3d.zip`, a biblioteca de modelos 3D do KiCad já convertida, em `bordanalizer/`. Sem ela, o programa funciona e usa só os modelos da pasta do projeto e do KiCad instalado.
-3. Gere a biblioteca e a tela: `sh tools/nativo.sh` e `sh tools/tela.sh /tmp/t3`.
-4. Monte: `sh tools/instalador.sh CAMINHO/runtime PASTA_DE_SAIDA`.
+O fluxo de testes monta `BordAnalizer3D-Setup-x.y.z.exe` e o `.zip` em toda execução e os deixa como artefato por 30 dias. Para **publicar** na página de versões:
 
-O resultado é `BordAnalizer3D-Setup-x.y.z.exe`. A versão vem de `bordanalizer/__init__.py`.
+1. Mude `version` em `Cargo.toml` e escreva a entrada da versão em `CHANGELOG.md`.
+2. Envie com `[publicar]` na mensagem do commit.
+
+O fluxo cria a marca `vX.Y.Z` e a versão, com o texto do `CHANGELOG.md` (`tools/notas.py`) e os dois arquivos. Se a versão já existe, nada é publicado.
+
+### No Linux
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+sudo apt install mingw-w64 nsis zip
+sh tools/instalador.sh PASTA_DE_SAIDA
+```
+
+O executável feito com o MinGW precisa da `WebView2Loader.dll` ao lado dele. O roteiro a copia da biblioteca `webview2-com-sys`. O executável feito no Windows com o compilador da Microsoft traz essa ligação dentro dele.
 
 ## Versões
 
-A versão segue `MAIOR.MENOR.CORREÇÃO`. Cada versão tem uma entrada em [CHANGELOG.md](../CHANGELOG.md).
+A versão segue `MAIOR.MENOR.CORREÇÃO` e fica em `Cargo.toml`. Cada versão tem uma entrada em [CHANGELOG.md](../CHANGELOG.md).

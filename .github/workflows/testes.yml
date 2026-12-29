@@ -31,7 +31,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Bibliotecas da janela (Linux)
         if: runner.os == 'Linux'
@@ -109,11 +109,18 @@ jobs:
     permissions:
       contents: write           # para publicar a versão
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
 
       - name: Compila o programa
         run: cargo build --release
+
+      - name: Instala o NSIS, que monta o instalador
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
 
       - name: Monta o instalador e o .zip
         shell: pwsh

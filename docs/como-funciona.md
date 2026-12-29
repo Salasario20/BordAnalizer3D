@@ -188,6 +188,8 @@ A versão 0.1, em Python, serviu de referência. Para cada parte, as duas versõ
 
 Arquivos cortados no meio ou corrompidos são recusados com mensagem nas duas versões. Em parte deles a mensagem é diferente, porque as bibliotecas que abrem arquivos compactados param em pontos diferentes.
 
+A comparação pode ser repetida com `tools/comparar_versoes.py`.
+
 ## Segurança dos arquivos
 
 - Não há pedido de escrita. Os únicos arquivos que o programa grava ficam na pasta de dados dele e na pasta temporária do sistema.
