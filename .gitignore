@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+nativo/target/
+# gerados: tools/nativo.sh (ou tools/compilar_nucleo.py) e tools/tela.sh
+bordanalizer/nucleo.dll
+bordanalizer/libnucleo.so
+bordanalizer/libnucleo.dylib
+# biblioteca de modelos 3D do KiCad: grande demais para o repositório, vai só no instalador
+bordanalizer/pecas3d.zip
