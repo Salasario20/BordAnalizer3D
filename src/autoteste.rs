@@ -42,8 +42,9 @@ pub fn rodar() -> i32 {
         })),
         ("montar o 3D", Box::new(|| {
             let a = s.aberta().ok_or("sem placa")?;
-            let c = cena::montar(&a.placa, &a.cobre);
-            conferir(c["pecas"].as_array().map_or(0, |l| l.len()) == 2 && c["camadas"].as_array().map_or(0, |l| l.len()) == 1 && c["cobre"].as_array().map_or(false, |l| !l.is_empty()), "cena 3D")
+            let cena = cena::montar(&a.placa, &a.cobre);
+            let c = cena.json();
+            conferir(c["pecas"].as_array().map_or(0, |l| l.len()) == 2 && c["camadas"].as_array().map_or(0, |l| l.len()) == 1 && c["cobre"].as_array().map_or(false, |l| !l.is_empty()) && cena.binario().starts_with(b"BC3D"), "cena 3D")
         })),
         ("dados do componente e da rede", Box::new(|| {
             let p = s.peca("U1").map_err(texto)?;

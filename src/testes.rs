@@ -71,7 +71,7 @@ fn linhas(d: &Value) -> HashMap<String, String> {
 
 fn montar(s: &Sessao) -> Value {
     let a = s.aberta().unwrap();
-    cena::montar(&a.placa, &a.cobre)
+    cena::montar(&a.placa, &a.cobre).json()
 }
 
 // ---------- leitura e cena ----------
@@ -399,7 +399,7 @@ fn a_tela_so_conversa_com_a_chave() {
     let pagina = p.responder("GET", "/", None, b"");
     assert!(pagina.estado == 200 && String::from_utf8_lossy(&pagina.corpo).contains("content=\"segredo\""));
     assert_eq!(p.responder("GET", "/app.js", None, b"").estado, 200);
-    assert_eq!(p.responder("GET", "/tmp/cena.json", None, b"").estado, 403);
+    assert_eq!(p.responder("GET", "/tmp/cena.bin", None, b"").estado, 403);
     assert_eq!(p.responder("GET", "/tmp/../opcoes.json", Some("segredo"), b"").estado, 403, "só os arquivos preparados para a tela");
     assert_eq!(p.responder("GET", "/step/0", Some("segredo"), b"").estado, 404);
 }

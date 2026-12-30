@@ -35,6 +35,7 @@ sha2 = "0.10"
 wry = { version = "0.50", optional = true }
 tao = { version = "0.32", optional = true }
 rfd = { version = "0.15", optional = true, default-features = false, features = ["gtk3"] }
+earcut = "0.4.13"
 
 [build-dependencies]
 winresource = "0.1"

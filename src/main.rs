@@ -32,7 +32,7 @@ fn conferir(args: &[String]) -> Result<serde_json::Value, erro::Erro> {
     let a = s.abrir(&args[2], &|_| {})?;
     let r = match args[1].as_str() {
         "--esquema" => s.esquema(args.get(3).map_or("", |x| x.as_str()))?.unwrap_or(serde_json::Value::Null),
-        "--cena" => cena::montar(&a.placa, &a.cobre),
+        "--cena" => cena::montar(&a.placa, &a.cobre).json(),
         "--peca" => s.peca(&args[3])?,
         "--rede" => s.rede(&args[3], match (args.get(4), args.get(5), args.get(6)) { (Some(x), Some(y), Some(c)) => Some((x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0), c.as_str())), _ => None })?,
         "--resumo" => s.resumo()?,
@@ -70,9 +70,9 @@ fn tempos(arquivo: &str) {
     let c = cena::montar(&placa, &cobre);
     let cena = ms(t);
     let t = Instant::now();
-    let bytes = serde_json::to_vec(&c).map_or(0, |b| b.len());
+    let bytes = c.binario().len();
     let gravar = ms(t);
-    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "gravar_ms": gravar, "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_ler_MB": pico_ler, "pico_unir_MB": pico_unir, "pico_MB": pico()}).to_string());
+    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "triangular_ms": gravar, "erro_da_malha": c.erro_da_malha(), "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_ler_MB": pico_ler, "pico_unir_MB": pico_unir, "pico_MB": pico()}).to_string());
     let _ = std::fs::remove_dir_all(&tmp);
 }
 

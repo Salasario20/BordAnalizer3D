@@ -327,7 +327,7 @@ impl Ponte {
                 self.emitir("andamento", json!(t!("Preparando o 3D…")));
                 // em placa grande a cena tem muitos MB: vai por arquivo, não dentro da resposta
                 let c = cena::montar(&aberta.placa, &aberta.cobre);
-                Ok(json!({"resumo": self.s.resumo()?, "cena": self.para_tela("cena.json", &serde_json::to_vec(&c).unwrap_or_default())?}))
+                Ok(json!({"resumo": self.s.resumo()?, "cena": self.para_tela("cena.bin", &c.binario())?}))
             }
             "esquema" => {
                 // desenho do esquema, por arquivo como a cena; sem esquema ao lado da placa, `url` vem vazia

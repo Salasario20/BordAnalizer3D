@@ -21,8 +21,227 @@ fn centesimos(x: f64, y: f64) -> (i64, i64) {
     ((x * 100.0).round() as i64, (y * 100.0).round() as i64)
 }
 
-fn polis(a: &Area, tol: f64) -> Vec<Value> {
-    geo::simplificar(a, tol).iter().filter(|p| geo::area_do_poligono(p) >= 1e-4).map(|p| json!(p.iter().map(|r| r.iter().flat_map(|q| [f(q[0]), f(q[1])]).collect::<Vec<f64>>()).collect::<Vec<_>>())).collect()
+/// A área como vai para a tela: contorno simplificado, sem lascas, em milésimos de milímetro.
+fn polis(a: &Area, tol: f64) -> Area {
+    geo::simplificar(a, tol).into_iter().filter(|p| geo::area_do_poligono(p) >= 1e-4).map(|p| p.into_iter().map(|r| r.into_iter().map(|q| [f(q[0]), f(q[1])]).collect()).collect()).collect()
+}
+
+fn json_de(a: &Area) -> Vec<Value> {
+    a.iter().map(|p| json!(p.iter().map(|r| r.iter().flat_map(|q| [q[0], q[1]]).collect::<Vec<f64>>()).collect::<Vec<_>>())).collect()
+}
+
+/// A placa pronta para o 3D. `json` é a forma de conferência; `binario` é o que a tela recebe, já em triângulos.
+pub struct Cena {
+    centro: [f64; 2],
+    tamanho: [f64; 2],
+    espessura: f64,
+    base: Area,
+    /// (rede, ordem da camada, área), na ordem de camada e rede
+    cobre: Vec<(String, usize, Area)>,
+    pads: Vec<(&'static str, Area)>,
+    tinta: Vec<(&'static str, Area)>,
+    furos: Vec<Value>,
+    /// (lado, largura, pontos x y em sequência)
+    seri: Vec<(String, f64, Vec<f64>)>,
+    pecas: Vec<Value>,
+    camadas: Vec<Value>,
+}
+
+/// Triângulos de uma área: posições (x, y) e índices.
+fn triangular(a: &Area, pos: &mut Vec<f32>, idx: &mut Vec<u32>) {
+    let mut corte = earcut::Earcut::new();
+    let (mut plano, mut furos, mut tri): (Vec<[f64; 2]>, Vec<u32>, Vec<u32>) = (vec![], vec![], vec![]);
+    for p in a {
+        plano.clear();
+        furos.clear();
+        for (i, r) in p.iter().enumerate() {
+            if i > 0 {
+                furos.push(plano.len() as u32);
+            }
+            plano.extend_from_slice(r);
+        }
+        tri.clear();
+        corte.earcut(plano.iter().copied(), &furos, &mut tri);
+        let v0 = (pos.len() / 3) as u32;
+        for q in &plano {
+            pos.extend_from_slice(&[q[0] as f32, q[1] as f32, 0.0]);
+        }
+        // todos os triângulos no sentido anti-horário: a face da frente é a de cima
+        for t in tri.chunks_exact(3) {
+            let (a, b, c) = (plano[t[0] as usize], plano[t[1] as usize], plano[t[2] as usize]);
+            let anti = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]) >= 0.0;
+            idx.extend_from_slice(&if anti { [t[0] + v0, t[1] + v0, t[2] + v0] } else { [t[0] + v0, t[2] + v0, t[1] + v0] });
+        }
+    }
+}
+
+/// A folha isolante com 1 mm de altura: a face de cima, a de baixo e a parede em volta de cada anel. Devolve posições, normais, índices e quantos índices são das faces.
+fn folha(base: &Area) -> (Vec<f32>, Vec<f32>, Vec<u32>, usize) {
+    let (mut plano, mut tri) = (vec![], vec![]);
+    triangular(base, &mut plano, &mut tri);
+    let nv = plano.len() / 3;
+    let (mut pos, mut nor, mut idx) = (Vec::with_capacity(nv * 6), Vec::with_capacity(nv * 6), Vec::with_capacity(tri.len() * 2));
+    for (z, n) in [(1.0f32, 1.0f32), (0.0, -1.0)] {
+        for v in plano.chunks_exact(3) {
+            pos.extend_from_slice(&[v[0], v[1], z]);
+            nor.extend_from_slice(&[0.0, 0.0, n]);
+        }
+    }
+    idx.extend_from_slice(&tri);
+    idx.extend(tri.chunks_exact(3).flat_map(|t| [t[0] + nv as u32, t[2] + nv as u32, t[1] + nv as u32]));
+    let faces = idx.len();
+    for p in base {
+        for (k, anel) in p.iter().enumerate() {
+            // o material fica sempre à esquerda de quem percorre o anel: por fora no sentido anti-horário, nos furos no horário
+            let anti = geo::area_do_anel(anel) > 0.0;
+            let ordem: Vec<&P> = if anti == (k == 0) { anel.iter().collect() } else { anel.iter().rev().collect() };
+            for (i, &a) in ordem.iter().enumerate() {
+                let b = ordem[(i + 1) % ordem.len()];
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let c = dx.hypot(dy);
+                if c == 0.0 {
+                    continue;
+                }
+                let (nx, ny, v0) = ((dy / c) as f32, (-dx / c) as f32, (pos.len() / 3) as u32);
+                for (q, z) in [(a, 0.0f32), (b, 0.0), (b, 1.0), (a, 1.0)] {
+                    pos.extend_from_slice(&[q[0] as f32, q[1] as f32, z]);
+                    nor.extend_from_slice(&[nx, ny, 0.0]);
+                }
+                idx.extend_from_slice(&[v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3]);
+            }
+        }
+    }
+    (pos, nor, idx, faces)
+}
+
+/// Junta os blocos de números num arquivo só: tamanho do índice, índice em JSON e os blocos, cada um alinhado em 4 bytes.
+struct Pacote {
+    dados: Vec<u8>,
+}
+
+impl Pacote {
+    fn f32s(&mut self, v: &[f32]) -> Value {
+        let ini = self.dados.len();
+        for x in v {
+            self.dados.extend_from_slice(&x.to_le_bytes());
+        }
+        json!([ini, v.len()])
+    }
+    fn u32s(&mut self, v: &[u32]) -> Value {
+        let ini = self.dados.len();
+        for x in v {
+            self.dados.extend_from_slice(&x.to_le_bytes());
+        }
+        json!([ini, v.len()])
+    }
+    fn malha(&mut self, pos: &[f32], idx: &[u32]) -> Value {
+        json!({"pos": self.f32s(pos), "idx": self.u32s(idx)})
+    }
+}
+
+impl Cena {
+    /// Maior diferença relativa entre a área dos triângulos e a área do contorno, entre as camadas de cobre, a base e as faces. Serve para conferir a triangulação.
+    pub fn erro_da_malha(&self) -> f64 {
+        let dos_triangulos = |a: &Area| {
+            let (mut pos, mut idx) = (vec![], vec![]);
+            triangular(a, &mut pos, &mut idx);
+            idx.chunks(3).map(|t| {
+                let p = |i: u32| (pos[i as usize * 3] as f64, pos[i as usize * 3 + 1] as f64);
+                let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+                ((b.0 - a.0) * (c.1 - a.1) - (c.0 - a.0) * (b.1 - a.1)).abs() / 2.0
+            }).sum::<f64>()
+        };
+        self.cobre.par_iter().map(|c| &c.2).chain(self.pads.par_iter().map(|c| &c.1)).chain(self.tinta.par_iter().map(|c| &c.1)).chain(rayon::iter::once(&self.base)).map(|a| {
+            let certo = geo::area_de(a);
+            if certo < 1e-3 { 0.0 } else { (dos_triangulos(a) - certo).abs() / certo }
+        }).reduce(|| 0.0, f64::max)
+    }
+
+    pub fn json(&self) -> Value {
+        let faces = |l: &[(&'static str, Area)]| l.iter().map(|(face, a)| json!({"face": face, "polis": json_de(a)})).collect::<Vec<_>>();
+        json!({
+            "centro": self.centro, "tamanho": self.tamanho, "tinta": faces(&self.tinta),
+            "espessura": self.espessura, "base": json_de(&self.base), "cobre": self.cobre.iter().map(|(rede, i, a)| json!({"rede": rede, "ordem": i, "polis": json_de(a)})).collect::<Vec<_>>(),
+            "pads": faces(&self.pads), "furos": self.furos, "serigrafia": self.seri.iter().map(|(l, w, p)| json!([l, w, p])).collect::<Vec<_>>(), "pecas": self.pecas,
+            "camadas": self.camadas,
+        })
+    }
+
+    /// O arquivo que a tela recebe. A triangulação roda aqui, em paralelo, e a tela só entrega os blocos à placa de vídeo.
+    pub fn binario(&self) -> Vec<u8> {
+        let n = self.camadas.len();
+        // cada camada de cobre numa malha só, com o trecho de cada rede
+        let por_camada: Vec<(Vec<f32>, Vec<u32>, Vec<Value>)> = (0..n).into_par_iter().map(|i| {
+            let redes: Vec<&(String, usize, Area)> = self.cobre.iter().filter(|c| c.1 == i).collect();
+            let partes: Vec<(Vec<f32>, Vec<u32>)> = redes.par_iter().map(|c| {
+                let (mut pos, mut idx) = (vec![], vec![]);
+                triangular(&c.2, &mut pos, &mut idx);
+                (pos, idx)
+            }).collect();
+            let (mut pos, mut idx, mut faixas) = (Vec::with_capacity(partes.iter().map(|p| p.0.len()).sum()), Vec::with_capacity(partes.iter().map(|p| p.1.len()).sum()), vec![]);
+            for (c, (p, ix)) in redes.iter().zip(partes) {
+                let v0 = (pos.len() / 3) as u32;
+                if !ix.is_empty() {
+                    faixas.push(json!([c.0, idx.len(), ix.len()]));
+                }
+                pos.extend_from_slice(&p);
+                idx.extend(ix.iter().map(|k| k + v0));
+            }
+            (pos, idx, faixas)
+        }).collect();
+        let mut pacote = Pacote { dados: vec![] };
+        let cobre: Vec<Value> = por_camada.iter().map(|(pos, idx, faixas)| {
+            let mut m = pacote.malha(pos, idx);
+            m["faixas"] = json!(faixas);
+            m
+        }).collect();
+        let mut face = |l: &[(&'static str, Area)], seri: bool| -> Vec<Value> {
+            ["topo", "base"].iter().map(|lado| {
+                let (mut pos, mut idx) = (vec![], vec![]);
+                for (_, a) in l.iter().filter(|x| x.0 == *lado) {
+                    triangular(a, &mut pos, &mut idx);
+                }
+                if seri {
+                    // cada trecho da serigrafia vira um retângulo com a largura do traço
+                    for (_, w, p) in self.seri.iter().filter(|x| x.0 == *lado) {
+                        for k in (0..p.len().saturating_sub(3)).step_by(2) {
+                            let (x0, y0, x1, y1) = (p[k], p[k + 1], p[k + 2], p[k + 3]);
+                            let c = (x1 - x0).hypot(y1 - y0);
+                            if c == 0.0 {
+                                continue;
+                            }
+                            let (ux, uy, b) = ((x1 - x0) / c * w / 2.0, (y1 - y0) / c * w / 2.0, (pos.len() / 3) as u32);
+                            for (x, y) in [(x0 - ux - uy, y0 - uy + ux), (x0 - ux + uy, y0 - uy - ux), (x1 + ux + uy, y1 + uy - ux), (x1 + ux - uy, y1 + uy + ux)] {
+                                pos.extend_from_slice(&[x as f32, y as f32, 0.0]);
+                            }
+                            idx.extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+                        }
+                    }
+                }
+                let mut m = pacote.malha(&pos, &idx);
+                m["face"] = json!(lado);
+                m
+            }).collect()
+        };
+        let pads = face(&self.pads, false);
+        let tinta = face(&self.tinta, true);
+        let (pos, nor, idx, faces) = folha(&self.base);
+        let mut base = pacote.malha(&pos, &idx);
+        base["nor"] = pacote.f32s(&nor);
+        base["faces"] = json!(faces);
+        let indice = serde_json::to_vec(&json!({
+            "centro": self.centro, "tamanho": self.tamanho, "espessura": self.espessura, "base": base, "cobre": cobre, "pads": pads, "tinta": tinta,
+            "furos": self.furos, "pecas": self.pecas, "camadas": self.camadas,
+        })).unwrap_or_default();
+        let folga = (4 - indice.len() % 4) % 4;
+        let mut saida = Vec::with_capacity(8 + indice.len() + folga + pacote.dados.len());
+        saida.extend_from_slice(b"BC3D");
+        saida.extend_from_slice(&((indice.len() + folga) as u32).to_le_bytes());
+        saida.extend_from_slice(&indice);
+        saida.extend(std::iter::repeat(b' ').take(folga));
+        saida.extend_from_slice(&pacote.dados);
+        saida
+    }
 }
 
 fn chip(codigo: &str) -> Option<(f64, f64)> {
@@ -154,7 +373,7 @@ pub fn profundidades(placa: &Placa) -> Vec<f64> {
     (0..n).map(|i| f(e * i as f64 / (n - 1) as f64)).collect()
 }
 
-pub fn montar(placa: &Placa, cobre: &BTreeMap<Chave, Area>) -> Value {
+pub fn montar(placa: &Placa, cobre: &BTreeMap<Chave, Area>) -> Cena {
     let cat = Catalogo::novo(placa);
     // só os furos que tocam a área entram no recorte dela: a maioria das redes não tem furo grande por perto
     let furos: Vec<(geo::Anel, [f64; 4])> = placa.furos.iter().filter(|x| x.diametro >= 0.8).map(|x| (geo::circulo_em([x.x, x.y], x.diametro, 32), [x.x - x.diametro / 2.0, x.y - x.diametro / 2.0, x.x + x.diametro / 2.0, x.y + x.diametro / 2.0])).collect();
@@ -172,17 +391,17 @@ pub fn montar(placa: &Placa, cobre: &BTreeMap<Chave, Area>) -> Value {
     }
     let nomes = placa.nomes_dos_cobres();
     let n = nomes.len();
-    let camadas_de_cobre: Vec<Value> = cobre.par_iter().filter_map(|((cam, rede), area)| {
+    let camadas_de_cobre: Vec<(String, usize, Area)> = cobre.par_iter().filter_map(|((cam, rede), area)| {
         let i = nomes.iter().position(|x| x == cam)?;
         // as camadas de dentro aceitam um contorno mais simples
         let p = polis(&menos_furos(area), if i == 0 || i == n - 1 { 0.008 } else { 0.015 });
-        (!p.is_empty()).then(|| json!({"rede": rede, "ordem": i, "polis": p}))
+        (!p.is_empty()).then(|| (rede.clone(), i, p))
     }).collect();
     let vias: HashSet<(i64, i64)> = placa.furos.iter().filter(|x| x.diametro < 0.8).map(|x| centesimos(x.x, x.y)).collect();
-    let mut pads: Vec<Value> = vec![];
+    let mut pads: Vec<(&'static str, Area)> = vec![];
     for (face, cam) in [("topo", nomes.first()), ("base", nomes.last())] {
         let areas: Vec<geo::Poligono> = placa.pads.iter().filter(|p| Some(&p.camada) == cam && (!p.peca.is_empty() || !vias.contains(&centesimos(p.x, p.y))) && p.contorno.len() >= 3).flat_map(|p| geo::de_contorno(&p.contorno, &[])).collect();
-        pads.push(json!({"face": face, "polis": polis(&menos_furos(&geo::unir(areas)), 0.008)}));
+        pads.push((face, polis(&menos_furos(&geo::unir(areas)), 0.008)));
     }
     let mut pecas: Vec<Value> = vec![];
     for p in &placa.pecas {
@@ -210,12 +429,11 @@ pub fn montar(placa: &Placa, cobre: &BTreeMap<Chave, Area>) -> Value {
     let lim = geo::limites_de_pontos(placa.contorno.iter()).map(|b| [b[0] - 3.0, b[1] - 3.0, b[2] + 3.0, b[3] + 3.0]);
     // letreiro longe da placa é anotação do desenho: não aparece no 3D
     let dentro = |q: &P| lim.map_or(true, |l| l[0] <= q[0] && q[0] <= l[2] && l[1] <= q[1] && q[1] <= l[3]);
-    let seri: Vec<Value> = placa.serigrafia.iter().filter(|(_, _, pts)| pts.len() >= 2 && pts.iter().any(dentro)).map(|(lado, larg, pts)| json!([lado, f(*larg), pts.iter().flat_map(|q| [f(q[0]), f(q[1])]).collect::<Vec<f64>>()])).collect();
+    let seri: Vec<(String, f64, Vec<f64>)> = placa.serigrafia.iter().filter(|(_, _, pts)| pts.len() >= 2 && pts.iter().any(dentro)).map(|(lado, larg, pts)| (lado.to_string(), f(*larg), pts.iter().flat_map(|q| [f(q[0]), f(q[1])]).collect::<Vec<f64>>())).collect();
     let b = geo::limites_de_pontos(placa.contorno.iter()).unwrap_or([0.0; 4]);
-    let tinta: Vec<Value> = ["topo", "base"].iter().map(|l| json!({"face": l, "polis": placa.tinta.iter().filter(|x| x.0 == *l).flat_map(|x| polis(&geo::de_contorno(&x.1, &[]), 0.01)).collect::<Vec<_>>()})).collect();
-    json!({
-        "centro": [f((b[0] + b[2]) / 2.0), f((b[1] + b[3]) / 2.0)], "tamanho": [f(b[2] - b[0]), f(b[3] - b[1])], "tinta": tinta,
-        "espessura": placa.espessura, "base": polis(&base, 0.008), "cobre": camadas_de_cobre, "pads": pads, "furos": furos, "serigrafia": seri, "pecas": pecas,
-        "camadas": nomes.iter().zip(profundidades(placa)).map(|(c, z)| json!({"nome": c, "prof": z})).collect::<Vec<_>>(),
-    })
+    let tinta: Vec<(&'static str, Area)> = ["topo", "base"].into_iter().map(|l| (l, placa.tinta.iter().filter(|x| x.0 == l).flat_map(|x| polis(&geo::de_contorno(&x.1, &[]), 0.01)).collect())).collect();
+    Cena {
+        centro: [f((b[0] + b[2]) / 2.0), f((b[1] + b[3]) / 2.0)], tamanho: [f(b[2] - b[0]), f(b[3] - b[1])], espessura: placa.espessura, base: polis(&base, 0.008), cobre: camadas_de_cobre, pads, tinta,
+        furos, seri, pecas, camadas: nomes.iter().zip(profundidades(placa)).map(|(c, z)| json!({"nome": c, "prof": z})).collect(),
+    }
 }

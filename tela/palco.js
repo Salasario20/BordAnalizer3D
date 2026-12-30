@@ -1,10 +1,8 @@
-// Placa em 3D, camada por camada. Recebe a cena pronta do Python; aqui só se desenha, separa as camadas e descobre onde foi o clique.
+// Placa em 3D, camada por camada. Recebe a cena pronta do programa, já em triângulos; aqui só se desenha, separa as camadas e descobre onde foi o clique.
 import * as T from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Earcut } from 'three/src/extras/Earcut.js';
 import { deBin } from './malha.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const PLACA = {
   azul: ['#052a63', '#0d4488', '#f4f6f7'], verde: ['#06391f', '#0f5a33', '#f4f6f7'], preta: ['#16181a', '#2a2d30', '#f4f6f7'],
@@ -18,32 +16,40 @@ const COBRE = '#e2935a', FR4 = '#4a5530';
 // empurra a camada para a frente na profundidade, para não cintilar com a de baixo
 const PUXA = (n) => ({ polygonOffset: true, polygonOffsetFactor: -n, polygonOffsetUnits: -n * 4 });
 
-function forma(p) {
-  const ler = (r) => { const v = []; for (let i = 0; i < r.length; i += 2) v.push(new T.Vector2(r[i], r[i + 1])); return v; };
-  const s = new T.Shape(ler(p[0]));
-  for (let i = 1; i < p.length; i++) s.holes.push(new T.Path(ler(p[i])));
-  return s;
+// Malha plana que o programa já mandou em triângulos. Posições e índices são vistas do próprio arquivo recebido, sem cópia.
+function plana(c, d) {
+  const g = new T.BufferGeometry(), nor = new Int8Array(d.pos[1]); for (let i = 2; i < nor.length; i += 3) nor[i] = 127;
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(c.buf, c.ini + d.pos[0], d.pos[1]), 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3, true));
+  g.setIndex(new T.BufferAttribute(new Uint32Array(c.buf, c.ini + d.idx[0], d.idx[1]), 1)); g.computeBoundingSphere(); g.computeBoundingBox(); return g;
 }
 
-// Todo o cobre de uma camada numa malha só: um desenho por camada, em vez de um por rede. `faixas` diz que trecho dos triângulos é de cada rede.
-function malhaDaCamada(itens) {
-  let nv = 0; const tris = [], faixas = [];
-  for (const k of itens) for (const p of k.polis) { let m = 0; for (const r of p) m += r.length / 2; nv += m; }
-  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3); let v = 0, ni = 0;
-  for (const k of itens) {
-    const ini = ni;
-    for (const p of k.polis) {
-      const plano = [], furos = []; let m = 0;
-      for (const r of p) { if (m) furos.push(m); for (let i = 0; i < r.length; i++) plano.push(r[i]); m += r.length / 2; }
-      const t = Earcut.triangulate(plano, furos, 2); for (let i = 0; i < t.length; i++) t[i] += v; tris.push(t); ni += t.length;
-      for (let i = 0; i < m; i++) { pos[(v + i) * 3] = plano[i * 2]; pos[(v + i) * 3 + 1] = plano[i * 2 + 1]; nor[(v + i) * 3 + 2] = 1; } v += m;
+// Todas as cópias de uma forma com o mesmo material saem numa chamada de desenho só, por mais componentes que a placa tenha.
+// Cada lote tem dois desenhos: as cópias normais e as apagadas, que ficam assim enquanto outra coisa está selecionada.
+class Lote {
+  constructor(geo, mat, pai) { this.geo = geo; this.mat = mat; this.pai = pai; this.itens = []; this.A = this.B = null; }
+  malha(k, n, fantasma) {
+    let o = this[k];
+    if (!o || o.instanceMatrix.count < n) {
+      if (o) { this.pai.remove(o); o.dispose(); }
+      o = this[k] = new T.InstancedMesh(this.geo, k === 'A' ? this.mat : fantasma, Math.max(4, Math.ceil(n * 1.4))); o.frustumCulled = false; o.userData.refs = []; this.pai.add(o);
     }
-    if (ni > ini) faixas.push({ rede: k.rede, ini, n: ni - ini });
+    return o;
   }
-  const idx = new Uint32Array(ni); let o = 0; for (const t of tris) { idx.set(t, o); o += t.length; }
-  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3)); g.setIndex(new T.BufferAttribute(idx, 1));
-  g.computeBoundingSphere(); g.computeBoundingBox(); return { g, faixas, por: new Map(faixas.map((f) => [f.rede, f])) };
+  // `vivo` diz se o item ainda vale; `acesas` é nulo (tudo normal) ou o conjunto das referências que continuam normais
+  acertar(vivo, acesas, fantasma) {
+    this.itens = this.itens.filter(vivo); const n = this.itens.length, A = this.malha('A', n, fantasma), B = acesas ? this.malha('B', n, fantasma) : this.B; let a = 0, b = 0;
+    for (const it of this.itens) { if (!acesas || acesas.has(it.ref)) { A.setMatrixAt(a, it.m); A.userData.refs[a++] = it.ref; } else { B.setMatrixAt(b, it.m); B.userData.refs[b++] = it.ref; } }
+    for (const [o, k] of [[A, a], [B, b]]) if (o) { o.count = k; o.visible = k > 0; o.instanceMatrix.needsUpdate = true; o.boundingSphere = o.boundingBox = null; }
+  }
 }
+
+// Os nomes dos componentes de um lado da placa: uma imagem só com todos os textos e uma chamada de desenho. O tamanho na tela não muda com a distância.
+const NOMES_V = `attribute vec3 centro; attribute vec4 uvr; attribute vec2 tam; varying vec2 vUv;
+void main() { vec4 mv = modelViewMatrix * vec4(centro, 1.0); mv.xy += position.xy * tam * (-mv.z); vUv = mix(uvr.xy, uvr.zw, uv); gl_Position = projectionMatrix * mv; }`;
+const NOMES_F = `uniform sampler2D mapa; varying vec2 vUv;
+void main() { vec4 c = texture2D(mapa, vUv); if (c.a < 0.02) discard; gl_FragColor = c;
+#include <colorspace_fragment>
+}`;
 
 export class Palco {
   constructor(tela, aoClicar) {
@@ -105,6 +111,7 @@ export class Palco {
       const vis = this.camadas.map((k, i) => (k.ver ? i : -1)).filter((i) => i >= 0), frente = this.cam.position.z >= this.grupo.position.z - this.esp / 2 ? vis[0] : vis.at(-1);
       for (const o of this.gRealce.children) if (o.userData.camada !== undefined) o.material.opacity = o.userData.camada === frente ? 0.95 : 0.3;
     }
+    this.acertarLotes();
     this.r.render(this.cena, this.cam);
     // ler um pixel obriga a GPU a terminar o quadro antes de ele ir para a janela (imagem em pedaços no Windows)
     const g = this.r.getContext(); g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, this.px ??= new Uint8Array(4));
@@ -131,7 +138,9 @@ export class Palco {
   // ---------- montagem ----------
   limpar() {
     if (!this.grupo) return;
-    this.grupo.traverse((o) => { o.geometry?.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } });
+    this.grupo.traverse((o) => { o.geometry?.dispose(); if (o.isInstancedMesh) o.dispose(); for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); } });
+    for (const g of this.geos?.values() || []) for (const [, x] of [...g.malhas, ...(g.led || [])]) x.dispose();
+    for (const f of Object.values(this.formas || {})) f.dispose(); this.lotes = new Map(); this.deLed = null;
     this.cena.remove(this.grupo); this.grupo = null; this.camadas = [];
   }
   // altura de cada camada: a profundidade real na placa, mais o afastamento pedido
@@ -151,25 +160,29 @@ export class Palco {
     this.mOuro = new T.MeshStandardMaterial({ color: '#d9b45a', metalness: 0.9, roughness: 0.32, side: T.DoubleSide, ...PUXA(4) });
     // tudo o que fica sobre uma face anda junto com a camada de cobre daquela face
     this.fTopo = new T.Group(); this.fBase = new T.Group(); g.add(this.fTopo, this.fBase);
-    const base = c.base.map(forma), fina = n > 1 ? Math.min(0.2, (c.camadas[n - 1].prof - c.camadas[n - 2].prof) / 3) : 0, por = Map.groupBy(c.cobre, (k) => k.ordem);
+    const fina = n > 1 ? Math.min(0.2, (c.camadas[n - 1].prof - c.camadas[n - 2].prof) / 3) : 0;
+    // a folha isolante tem 1 mm de altura e é esticada em cada camada: a mesma malha serve para todas
+    const gFolha = new T.BufferGeometry(), fb = c.base;
+    gFolha.setAttribute('position', new T.BufferAttribute(new Float32Array(c.buf, c.ini + fb.pos[0], fb.pos[1]), 3)); gFolha.setAttribute('normal', new T.BufferAttribute(new Float32Array(c.buf, c.ini + fb.nor[0], fb.nor[1]), 3));
+    gFolha.setIndex(new T.BufferAttribute(new Uint32Array(c.buf, c.ini + fb.idx[0], fb.idx[1]), 1)); gFolha.addGroup(0, fb.faces, 0); gFolha.addGroup(fb.faces, fb.idx[1] - fb.faces, 1); gFolha.computeBoundingSphere(); gFolha.computeBoundingBox();
     this.camadas = c.camadas.map((k, i) => {
-      const G = new T.Group(), { g: geo, faixas, por: idx } = malhaDaCamada(por.get(i) || []);
+      const G = new T.Group(), d = c.cobre[i], geo = plana(c, d), faixas = d.faixas.map(([rede, ini, n]) => ({ rede, ini, n })), idx = new Map(faixas.map((f) => [f.rede, f]));
       const mat = new T.MeshPhysicalMaterial({ color: trilha, roughness: 0.55, metalness: 0, clearcoat: 0.18, clearcoatRoughness: 0.4, side: T.DoubleSide, ...PUXA(1) });
       const cobre = new T.Mesh(geo, mat); cobre.position.z = i === n - 1 && n > 1 ? -0.02 : 0.02; cobre.userData.camada = i; G.add(cobre);
       // a folha isolante de cada camada: empilhadas, refazem a placa inteira
-      const alt = n === 1 ? e : i === n - 1 ? fina : c.camadas[i + 1].prof - k.prof - (i === n - 2 ? fina : 0);
-      const folha = new T.Mesh(new T.ExtrudeGeometry(base, { depth: Math.max(alt, 0.01), bevelEnabled: false }), [this.mFr4, this.mLado]);
-      folha.position.z = i === n - 1 && n > 1 ? 0 : -Math.max(alt, 0.01); folha.userData.folha = i; G.add(folha); g.add(G);
+      const alt = Math.max(n === 1 ? e : i === n - 1 ? fina : c.camadas[i + 1].prof - k.prof - (i === n - 2 ? fina : 0), 0.01);
+      const folha = new T.Mesh(gFolha, [this.mFr4, this.mLado]); folha.scale.z = alt;
+      folha.position.z = i === n - 1 && n > 1 ? 0 : -alt; folha.userData.folha = i; G.add(folha); g.add(G);
       return { nome: k.nome, prof: k.prof, G, cobre, mat, folha, faixas, idx, ver: true, cor: corDaCamada(i, n) };
     });
-    for (const k of c.pads) { const m = new T.Mesh(new T.ShapeGeometry(k.polis.map(forma)), this.mOuro); m.position.z = k.face === 'topo' ? 0.05 : -e - 0.05; (k.face === 'topo' ? this.fTopo : this.fBase).add(m); }
+    for (const k of c.pads) if (k.idx[1]) { const m = new T.Mesh(plana(c, k), this.mOuro); m.position.z = k.face === 'topo' ? 0.05 : -e - 0.05; (k.face === 'topo' ? this.fTopo : this.fBase).add(m); }
     if (c.furos.length) {
       const mat = new T.MeshBasicMaterial({ color: '#06090b', side: T.DoubleSide, ...PUXA(6) }), M = new T.Matrix4();
       for (const s of [0, 1]) { const f = new T.InstancedMesh(new T.CircleGeometry(0.5, 16), mat, c.furos.length); c.furos.forEach(([x, y, d], i) => { M.makeScale(d, d, 1); M.setPosition(x, y, s ? -e - 0.06 : 0.06); f.setMatrixAt(i, M); }); (s ? this.fBase : this.fTopo).add(f); }
     }
+    // a serigrafia de cada face (traços e áreas cheias) chega numa malha só
     this.gTinta = [new T.Group(), new T.Group()]; this.fTopo.add(this.gTinta[0]); this.fBase.add(this.gTinta[1]);
-    this.tintaDe(c);
-    for (const k of c.tinta || []) if (k.polis.length) { const m = new T.Mesh(new T.ShapeGeometry(k.polis.map(forma)), this.mTinta); m.position.z = k.face === 'topo' ? 0.07 : -e - 0.07; this.gTinta[k.face === 'topo' ? 0 : 1].add(m); }
+    for (const k of c.tinta) if (k.idx[1]) { const m = new T.Mesh(plana(c, k), this.mTinta); m.position.z = k.face === 'topo' ? 0.07 : -e - 0.07; this.gTinta[k.face === 'topo' ? 0 : 1].add(m); }
     this.gPecas = [new T.Group(), new T.Group()]; this.gNomes = [new T.Group(), new T.Group()]; this.fTopo.add(this.gPecas[0], this.gNomes[0]); this.fBase.add(this.gPecas[1], this.gNomes[1]);
     this.gRealce = new T.Group(); g.add(this.gRealce);
     this.mats = {
@@ -178,27 +191,15 @@ export class Palco {
       branco: new T.MeshStandardMaterial({ color: '#eceae2', roughness: 0.6 }), verde: new T.MeshStandardMaterial({ color: '#2f7d4a', roughness: 0.6 }),
       led: new T.MeshPhysicalMaterial({ color: '#f5ecc6', roughness: 0.25, transmission: 0, clearcoat: 1 }), azul: new T.MeshStandardMaterial({ color: '#2458a8', roughness: 0.5 }),
     };
-    for (const p of c.pecas) this.gPecas[p.lado === 'base' ? 1 : 0].add(this.peca(p));
+    this.mFantasma = new T.MeshStandardMaterial({ color: '#9fb0ba', transparent: true, opacity: 0.13, depthWrite: false });
+    // modelos 3D de verdade: a cor vem em cada vértice, e o material só diz se é plástico ou metal
+    this.mPlastico = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: T.DoubleSide }); this.mMetal = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.85, roughness: 0.34, side: T.DoubleSide });
+    this.formas = { caixa: new T.BoxGeometry(1, 1, 1), cil: new T.CylinderGeometry(0.5, 0.5, 1, 32).rotateX(Math.PI / 2), disco: new T.CircleGeometry(0.5, 20) };
+    this.lotes = new Map(); this.vez = new Map(); this.acesas = null; this.sujo = true; this.rotulos = [];
+    for (const p of c.pecas) this.peca(p);
+    this.fazerNomes();
     this.arrumar(); if (!manter) this.vista('3d', true);
   }
-  tintaDe(c) {
-    for (const lado of ['topo', 'base']) {
-      const v = [], ix = [];
-      for (const [l, w, p] of c.serigrafia) {
-        if (l !== lado) continue;
-        for (let i = 0; i + 3 < p.length; i += 2) {
-          const [x0, y0, x1, y1] = [p[i], p[i + 1], p[i + 2], p[i + 3]], n = Math.hypot(x1 - x0, y1 - y0); if (!n) continue;
-          const ux = (x1 - x0) / n * w / 2, uy = (y1 - y0) / n * w / 2, b = v.length / 3;
-          v.push(x0 - ux - uy, y0 - uy + ux, 0, x0 - ux + uy, y0 - uy - ux, 0, x1 + ux + uy, y1 + uy - ux, 0, x1 + ux - uy, y1 + uy + ux, 0);
-          ix.push(b, b + 1, b + 2, b, b + 2, b + 3);
-        }
-      }
-      if (!v.length) continue;
-      const q = new T.BufferGeometry(); q.setAttribute('position', new T.Float32BufferAttribute(v, 3)); q.setIndex(ix); q.computeVertexNormals();
-      const m = new T.Mesh(q, this.mTinta); m.position.z = lado === 'topo' ? 0.07 : -this.esp - 0.07; this.gTinta[lado === 'topo' ? 0 : 1].add(m);
-    }
-  }
-
   // ---------- camadas ----------
   // Põe cada camada na sua altura e decide a aparência: placa pronta, cobre nu ou uma cor por camada.
   arrumar() {
@@ -207,6 +208,8 @@ export class Palco {
     this.camadas.forEach((k, i) => {
       const fora = i === 0 || i === n - 1, coberto = fora && v.mascara && !v.cores;
       k.G.position.z = this.zDe(i); k.G.visible = k.ver; k.folha.visible = v.substrato;
+      // com a placa fechada, o cobre de dentro fica tapado pela folha de cima: não precisa ser desenhado
+      k.cobre.visible = !(i > 0 && i < n - 1 && this.sep <= 0.02 && v.substrato && this.camadas[i - 1].ver);
       k.folha.material = [fora && v.mascara ? this.mMask : this.mFr4, this.mLado];
       k.mat.color.set(v.cores ? k.cor : coberto ? trilha : COBRE); k.mat.metalness = v.cores || coberto ? 0 : 0.5; k.mat.roughness = v.cores ? 0.7 : coberto ? 0.55 : 0.42; k.mat.clearcoat = coberto ? 0.18 : 0;
     });
@@ -223,10 +226,28 @@ export class Palco {
   opcao(nome, liga) { this.ver[nome] = liga; this.arrumar(); }
   pintar(cor) { if (!PLACA[cor]) return; this.cor = cor; this.arrumar(); }
 
+  // ---------- peças ----------
+  // Onde o componente fica na face dele: posição, giro e, na face de baixo, virado.
+  lugar(x, y, graus, lado) {
+    const a = graus * Math.PI / 180, M = new T.Matrix4();
+    return lado === 'base' ? M.makeTranslation(x, y, -this.esp).multiply(new T.Matrix4().makeRotationX(Math.PI)).multiply(new T.Matrix4().makeRotationZ(-a)) : M.makeTranslation(x, y, 0).multiply(new T.Matrix4().makeRotationZ(a));
+  }
+  por(lado, geo, mat, ref, m) {
+    const k = `${lado === 'base' ? 1 : 0}|${geo.uuid}|${mat.uuid}`; let l = this.lotes.get(k); if (!l) this.lotes.set(k, l = new Lote(geo, mat, this.gPecas[lado === 'base' ? 1 : 0]));
+    l.itens.push({ ref, m, v: this.vez.get(ref) || 0 }); this.sujo = true;
+  }
+  // tira da placa tudo o que foi posto para esta referência
+  tirar(ref) { this.vez.set(ref, (this.vez.get(ref) || 0) + 1); this.sujo = true; }
+  acertarLotes() {
+    if (!this.sujo || !this.grupo) return; this.sujo = false; const vivo = (it) => it.v === (this.vez.get(it.ref) || 0);
+    for (const l of this.lotes.values()) l.acertar(vivo, this.acesas, this.mFantasma);
+  }
+  // Componente sem modelo 3D: caixas, cilindros e discos esticados, todos cópias de três formas.
   peca(p) {
-    const G = new T.Group(), M = this.mats, { w, d, h } = p;
-    const caixa = (a, b, c, m, x = 0, y = 0, z = c / 2) => { const o = new T.Mesh(new T.BoxGeometry(a, b, c), m); o.position.set(x, y, z); G.add(o); return o; };
-    const cil = (r, c, m, x = 0, y = 0, z = c / 2) => { const o = new T.Mesh(new T.CylinderGeometry(r, r, c, 32), m); o.rotation.x = Math.PI / 2; o.position.set(x, y, z); G.add(o); return o; };
+    const M = this.mats, { w, d, h } = p, F = this.formas, L = this.lugar(p.x, p.y, p.rot, p.lado), S = new T.Vector3(), Q = new T.Quaternion(), P = new T.Vector3();
+    const posto = (geo, m, x, y, z, a, b, c) => this.por(p.lado, geo, m, p.ref, new T.Matrix4().compose(P.set(x, y, z), Q, S.set(a, b, c)).premultiply(L));
+    const caixa = (a, b, c, m, x = 0, y = 0, z = c / 2) => posto(F.caixa, m, x, y, z, a, b, c);
+    const cil = (r, c, m, x = 0, y = 0, z = c / 2) => posto(F.cil, m, x, y, z, 2 * r, 2 * r, c);
     const ang = p.rot * Math.PI / 180, ca = Math.cos(-ang), sa = Math.sin(-ang);
     const loc = p.pads.map(([x, y]) => { const a = x - p.x, b = y - p.y; return [a * ca - b * sa, a * sa + b * ca]; });
     if (p.forma === 'chip' || p.forma === 'led') {
@@ -236,15 +257,16 @@ export class Palco {
       else caixa(w - 2 * t, d * 0.99, h * 0.98, p.tipo === 'resistor' ? M.res : p.tipo === 'fusivel' ? M.verde : p.tipo === 'indutor' ? M.preto : M.capa);
     } else if (p.forma === 'ci') {
       caixa(w, d, h, M.preto, 0, 0, h / 2 + 0.08);
+      const passo = this.passoDe(loc);
       for (const [x, y] of loc) {
         const fx = Math.max(-w / 2, Math.min(w / 2, x)), fy = Math.max(-d / 2, Math.min(d / 2, y)), n = Math.hypot(x - fx, y - fy); if (n < 0.1) continue;
-        const hor = Math.abs(x - fx) > Math.abs(y - fy), esp = Math.min(0.4, this.passoDe(loc) * 0.45), s = hor ? Math.sign(x - fx) : Math.sign(y - fy);
-        const pe = caixa(hor ? n * 0.7 : esp, hor ? esp : n * 0.7, 0.14, M.metal, hor ? x + s * n * 0.1 : x, hor ? y : y + s * n * 0.1, 0.12);
-        const br = caixa(hor ? 0.14 : esp, hor ? esp : 0.14, h * 0.5, M.metal, hor ? fx + s * n * 0.55 : x, hor ? y : fy + s * n * 0.55, h * 0.3); void pe; void br;
+        const hor = Math.abs(x - fx) > Math.abs(y - fy), esp = Math.min(0.4, passo * 0.45), s = hor ? Math.sign(x - fx) : Math.sign(y - fy);
+        caixa(hor ? n * 0.7 : esp, hor ? esp : n * 0.7, 0.14, M.metal, hor ? x + s * n * 0.1 : x, hor ? y : y + s * n * 0.1, 0.12);
+        caixa(hor ? 0.14 : esp, hor ? esp : 0.14, h * 0.5, M.metal, hor ? fx + s * n * 0.55 : x, hor ? y : fy + s * n * 0.55, h * 0.3);
         caixa(hor ? n * 0.6 : esp, hor ? esp : n * 0.6, 0.12, M.metal, hor ? fx + s * n * 0.28 : x, hor ? y : fy + s * n * 0.28, h * 0.55);
       }
       const l1 = loc[p.pads.findIndex((q) => q[2] === '1')];
-      if (l1) { const o = new T.Mesh(new T.CircleGeometry(Math.min(w, d) * 0.06, 20), this.mTintaFraca ??= new T.MeshBasicMaterial({ color: '#8b9399' })); o.position.set(Math.sign(l1[0]) * w * 0.36 || -w * .36, Math.sign(l1[1]) * d * 0.38 || d * .38, h + 0.09); G.add(o); }
+      if (l1) { const r = Math.min(w, d) * 0.06; posto(F.disco, this.mTintaFraca ??= new T.MeshBasicMaterial({ color: '#8b9399' }), Math.sign(l1[0]) * w * 0.36 || -w * .36, Math.sign(l1[1]) * d * 0.38 || d * .38, h + 0.09, 2 * r, 2 * r, 1); }
     } else if (p.forma === 'cristal') { caixa(w, d, h * 0.45, M.branco); caixa(w * 0.94, d * 0.92, h * 0.55, M.metal, 0, 0, h * 0.72); }
     else if (p.forma === 'usb') { caixa(w, d, h, M.metal); caixa(w * 0.88, 0.3, h * 0.6, M.preto, 0, -d / 2, h / 2); }
     else if (p.forma === 'pinos') { caixa(w, d, h, M.preto); for (const [x, y] of loc) caixa(0.64, 0.64, 11.5, M.metal, x, y, 2.9); }
@@ -253,75 +275,92 @@ export class Palco {
     else if (p.forma === 'dip') { caixa(w, d, h, M.azul); caixa(w * 0.42, d * 0.4, 0.2, M.preto, 0, 0, h + 0.02); caixa(w * 0.18, d * 0.36, 0.7, M.branco, -w * 0.1, 0, h + 0.3); }
     else if (p.forma === 'cilindro') cil(w / 2, h, M.metal);
     else caixa(w, d, h, M.preto);
-    const env = new T.Group(); env.add(G); env.position.set(p.x, p.y, 0); G.rotation.z = ang;
-    if (p.lado === 'base') { env.rotation.x = Math.PI; env.position.z = -this.esp; G.rotation.z = -ang; }
-    this.juntar(G);
-    env.userData.ref = p.ref; G.traverse((o) => { o.userData.ref = p.ref; }); this.pecas.set(p.ref, { env, p });
-    this.nome(p); return env;
+    this.pecas.set(p.ref, { p }); this.nome(p);
   }
   corLed(v) {
     const c = [[/AZUL|BLUE/i, '#4a86ff'], [/VERD|GREEN/i, '#3fd06a'], [/VERM|RED/i, '#ff4a3d'], [/AMAR|YELL/i, '#ffd02e'], [/LARA|ORAN/i, '#ff8a24'], [/BRAN|WHITE/i, '#ffffff']].find((x) => x[0].test(v));
     if (!c) return this.mats.led; return this.mats[c[1]] ??= new T.MeshPhysicalMaterial({ color: c[1], roughness: 0.25, clearcoat: 1, emissive: c[1], emissiveIntensity: 0.25 });
   }
   // ---------- peças de verdade ----------
-  corReal([r, g, b]) {
-    // metal cinza e dourado do KiCad viram metal de verdade; o resto é plástico
-    const M = Math.max(r, g, b), m = Math.min(r, g, b), ouro = r > 195 && r - b > 55 && g > b + 25 && r - g < 60 && g < 215, metal = ouro || (M <= 224 && m >= 150 && M - m <= 22), k = `m${r},${g},${b}`;
-    return this.mats[k] ??= new T.MeshStandardMaterial({ color: new T.Color().setRGB(r / 255, g / 255, b / 255, T.SRGBColorSpace), metalness: metal ? 0.85 : 0, roughness: metal ? 0.34 : 0.55, side: T.DoubleSide });
+  // Junta os grupos de cor de um modelo em poucas malhas: plástico e metal. Com `led`, as partes claras ficam à parte, porque num LED elas tomam a cor dele.
+  malhasDe(q, led) {
+    const por = new Map();
+    for (const g of q.grupos) {
+      const [r, gg, b] = g.cor, M = Math.max(r, gg, b), m = Math.min(r, gg, b), ouro = r > 195 && r - b > 55 && gg > b + 25 && r - gg < 60 && gg < 215, metal = ouro || (M <= 224 && m >= 150 && M - m <= 22);
+      const k = led && m > 195 ? 'claro' : metal ? 'metal' : 'plastico'; if (!por.has(k)) por.set(k, []); por.get(k).push(g);
+    }
+    const cor = new T.Color();
+    return [...por].map(([k, gs]) => {
+      let nv = 0, ni = 0; for (const g of gs) { nv += g.pos.length / 3; ni += g.idx.length; }
+      const pos = new Float32Array(nv * 3), nor = new Int8Array(nv * 3), cores = new Uint16Array(nv * 3), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni); let v = 0, o = 0;
+      for (const g of gs) {
+        pos.set(g.pos, v * 3); nor.set(g.nor, v * 3); cor.setRGB(g.cor[0] / 255, g.cor[1] / 255, g.cor[2] / 255, T.SRGBColorSpace);
+        const c = [Math.round(cor.r * 65535), Math.round(cor.g * 65535), Math.round(cor.b * 65535)], n = g.pos.length / 3;
+        for (let i = 0; i < n; i++) { cores[(v + i) * 3] = c[0]; cores[(v + i) * 3 + 1] = c[1]; cores[(v + i) * 3 + 2] = c[2]; }
+        for (let i = 0; i < g.idx.length; i++) idx[o + i] = g.idx[i] + v; v += n; o += g.idx.length;
+      }
+      const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.setAttribute('normal', new T.BufferAttribute(nor, 3, true)); geo.setAttribute('color', new T.BufferAttribute(cores, 3, true)); geo.setIndex(new T.BufferAttribute(idx, 1));
+      geo.computeBoundingSphere(); geo.computeBoundingBox(); return [k, geo];
+    });
   }
   usarPecas(usos, novos) {
-    const mexeu = new Set();
+    const mexeu = new Set(), G = Math.PI / 180;
+    // que modelos aparecem em algum LED: só esses precisam das partes claras à parte
+    this.deLed ??= new Set(usos.filter((u) => this.pecas.get(u.ref)?.p.tipo === 'led').flatMap((u) => u.modelos.map((m) => m.id)));
     for (const [id, b] of novos) {
       let q; try { q = deBin(b); } catch { continue; }
-      this.geos.set(id, { min: q.min, tam: q.tam, malhas: q.grupos.map((g) => { const o = new T.BufferGeometry(); o.setAttribute('position', new T.BufferAttribute(g.pos, 3)); o.setAttribute('normal', new T.BufferAttribute(g.nor, 3, true)); o.setIndex(new T.BufferAttribute(g.idx, 1)); return [o, this.corReal(g.cor), g.cor]; }) }); mexeu.add(id);
+      this.geos.set(id, { min: q.min, tam: q.tam, malhas: this.malhasDe(q, false), led: this.deLed.has(id) ? this.malhasDe(q, true) : null }); mexeu.add(id);
     }
-    const G = Math.PI / 180;
     for (const u of usos) {
       if (!u.modelos.some((m) => mexeu.has(m.id))) continue;
-      const conj = new T.Group(), cx = new T.Box3(), eu = this.pecas.get(u.ref)?.p, led = eu?.tipo === 'led' && this.corLed(eu.valor);   // no KiCad todo LED é branco
+      const cx = new T.Box3(), velho = this.pecas.get(u.ref), eu = velho?.p, led = eu?.tipo === 'led' && this.corLed(eu.valor), L = this.lugar(u.x, u.y, u.rot, u.lado);   // no KiCad todo LED é branco
+      this.tirar(u.ref);
       for (const m of u.modelos) {
         const g = this.geos.get(m.id); if (!g) continue;
         // mesma ordem do KiCad: escala, giro em X, Y e Z (no sentido contrário) e deslocamento
         const M = new T.Matrix4().makeTranslation(...m.d).multiply(new T.Matrix4().makeRotationZ(-m.g[2] * G)).multiply(new T.Matrix4().makeRotationY(-m.g[1] * G)).multiply(new T.Matrix4().makeRotationX(-m.g[0] * G)).multiply(new T.Matrix4().makeScale(...m.e));
-        for (const [o, mat, cor] of g.malhas) { const x = new T.Mesh(o, led && Math.min(...cor) > 195 ? led : mat); x.matrixAutoUpdate = false; x.matrix.copy(M); x.userData.ref = u.ref; conj.add(x); }
         cx.union(new T.Box3(new T.Vector3(...g.min), new T.Vector3(...g.min).add(new T.Vector3(...g.tam))).applyMatrix4(M));
+        const W = M.premultiply(L);
+        for (const [k, geo] of (led && g.led) || g.malhas) this.por(u.lado, geo, k === 'claro' ? led : k === 'metal' ? this.mMetal : this.mPlastico, u.ref, W);
       }
-      const env = new T.Group(); env.add(conj); env.position.set(u.x, u.y, u.lado === 'base' ? -this.esp : 0); conj.rotation.z = u.rot * G;
-      if (u.lado === 'base') { env.rotation.x = Math.PI; conj.rotation.z = -u.rot * G; }
-      env.userData.ref = u.ref;
-      const velho = this.pecas.get(u.ref), a = u.rot * G, s = u.lado === 'base' ? -1 : 1, mx = (cx.min.x + cx.max.x) / 2, my = s * (cx.min.y + cx.max.y) / 2;
-      const onde = this.gPecas[u.lado === 'base' ? 1 : 0]; if (velho) { velho.env.parent?.remove(velho.env); if (!velho.real) velho.env.traverse((o) => o.geometry?.dispose()); }
-      const p = { ...(velho?.p || { ref: u.ref, tipo: 'mecanica', lado: u.lado }), rot: u.rot, w: cx.max.x - cx.min.x, d: cx.max.y - cx.min.y, h: Math.max(cx.max.z, 0.2), x: u.x + mx * Math.cos(a) - my * Math.sin(a), y: u.y + mx * Math.sin(a) + my * Math.cos(a) };
-      onde.add(env); this.pecas.set(u.ref, { env, p, real: true });
-      const nome = this.gNomes[u.lado === 'base' ? 1 : 0].children.find((n) => n.userData.ref === u.ref); if (nome) nome.position.set(p.x, p.y, s > 0 ? p.h + 0.4 : -this.esp - p.h - 0.4);
+      const a = u.rot * G, s = u.lado === 'base' ? -1 : 1, mx = (cx.min.x + cx.max.x) / 2, my = s * (cx.min.y + cx.max.y) / 2;
+      const p = { ...(eu || { ref: u.ref, tipo: 'mecanica', lado: u.lado }), rot: u.rot, w: cx.max.x - cx.min.x, d: cx.max.y - cx.min.y, h: Math.max(cx.max.z, 0.2), x: u.x + mx * Math.cos(a) - my * Math.sin(a), y: u.y + mx * Math.sin(a) + my * Math.cos(a) };
+      this.pecas.set(u.ref, { p, real: true }); this.moverNome(u.ref, p.x, p.y, s > 0 ? p.h + 0.4 : -this.esp - p.h - 0.4);
     }
     this.realcar(this.ultimo);
   }
   semModelo() { return [...this.pecas.values()].filter((x) => !x.real).length; }
-  // junta as caixinhas do mesmo material: placa grande tem milhares de terminais
-  juntar(G) {
-    const por = new Map(); for (const o of [...G.children]) { o.updateMatrix(); const g = o.geometry.applyMatrix4(o.matrix); if (!por.has(o.material)) por.set(o.material, []); por.get(o.material).push(g); G.remove(o); }
-    for (const [m, l] of por) { const g = l.length > 1 ? mergeGeometries(l) : l[0]; G.add(new T.Mesh(g, m)); if (l.length > 1) l.forEach((x) => x.dispose()); }
-  }
   passoDe(l) { let m = 9; for (let i = 0; i < Math.min(l.length, 60); i++) for (let j = 0; j < i; j++) { const q = Math.hypot(l[i][0] - l[j][0], l[i][1] - l[j][1]); if (q > 0.05 && q < m) m = q; } return m; }
-  texto(t, cor, fundo, larg) {
-    const c = document.createElement('canvas'), x = c.getContext('2d'), f = '800 44px Inter'; x.font = f;
-    const w = Math.max(larg || 0, x.measureText(t).width + 30); c.width = Math.ceil(w); c.height = 64; x.font = f; x.textAlign = 'center'; x.textBaseline = 'middle';
-    if (fundo) { x.fillStyle = fundo; x.beginPath(); x.roundRect(2, 2, c.width - 4, 60, 30); x.fill(); x.lineWidth = 4; x.strokeStyle = '#111416'; x.stroke(); }
-    else { x.lineWidth = 11; x.lineJoin = 'round'; x.strokeStyle = '#0d1012'; x.strokeText(t, c.width / 2, 34); }
-    x.fillStyle = cor; x.fillText(t, c.width / 2, 34);
-    const tx = new T.CanvasTexture(c); tx.colorSpace = T.SRGBColorSpace; return [tx, c.width / 64];
-  }
-  placaDe(t, cor, fundo, alt) {
-    const [map, r] = this.texto(t, cor, fundo), s = new T.Sprite(new T.SpriteMaterial({ map, depthTest: false, sizeAttenuation: false, toneMapped: false }));
-    s.scale.set(alt * r, alt, 1); return s;
-  }
   nome(p) {
     // placa cheia: só o nome do que ajuda a se localizar
     if (['resistor', 'capacitor', 'led'].includes(p.tipo) || this.dados.pecas.length > 200 && !['micro', 'ci', 'can', 'conector', 'regulador', 'chaveado', 'cristal'].includes(p.tipo)) return;
     if (p.liga === false) return;
-    const s = this.placaDe(p.ref, '#ffffff', null, 0.021); s.position.set(p.x, p.y, p.lado === 'topo' ? p.h + 0.4 : -this.esp - p.h - 0.4); s.renderOrder = 5; s.userData.lado = p.lado; s.userData.ref = p.ref; this.gNomes[p.lado === 'base' ? 1 : 0].add(s);
+    this.rotulos.push({ ref: p.ref, lado: p.lado === 'base' ? 1 : 0, x: p.x, y: p.y, z: p.lado === 'topo' ? p.h + 0.4 : -this.esp - p.h - 0.4 });
   }
+  // Desenha todos os nomes numa imagem e monta um desenho por face.
+  fazerNomes() {
+    const ALT = 64, FONTE = '800 44px Inter', LARG = 2048, tela = document.createElement('canvas'), x = tela.getContext('2d'); x.font = FONTE;
+    let cx = 0, cy = 0; const postos = [];
+    for (const r of this.rotulos) {
+      const w = Math.ceil(x.measureText(r.ref).width + 30); if (cx + w > LARG) { cx = 0; cy += ALT; } if (cy + ALT > 4096) break;
+      postos.push([r, cx, cy, w]); cx += w + 2;
+    }
+    this.nomes = new Map(); if (!postos.length) return;
+    tela.width = LARG; tela.height = cy + ALT; x.font = FONTE; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = 11; x.lineJoin = 'round'; x.strokeStyle = '#0d1012'; x.fillStyle = '#ffffff';
+    for (const [r, px, py, w] of postos) { x.strokeText(r.ref, px + w / 2, py + 34); x.fillText(r.ref, px + w / 2, py + 34); }
+    const mapa = new T.CanvasTexture(tela); mapa.colorSpace = T.SRGBColorSpace;
+    const mat = new T.ShaderMaterial({ uniforms: { mapa: { value: mapa } }, vertexShader: NOMES_V, fragmentShader: NOMES_F, transparent: true, depthTest: false, depthWrite: false }); mat.map = mapa;
+    for (const lado of [0, 1]) {
+      const meus = postos.filter((q) => q[0].lado === lado); if (!meus.length) continue;
+      const g = new T.InstancedBufferGeometry().copy(new T.PlaneGeometry(1, 1)), n = meus.length, centro = new Float32Array(n * 3), uvr = new Float32Array(n * 4), tam = new Float32Array(n * 2), H = tela.height;
+      meus.forEach(([r, px, py, w], i) => {
+        centro.set([r.x, r.y, r.z], i * 3); uvr.set([px / LARG, 1 - (py + ALT) / H, (px + w) / LARG, 1 - py / H], i * 4); tam.set([0.021 * w / ALT, 0.021], i * 2); this.nomes.set(r.ref, [lado, i]);
+      });
+      g.instanceCount = n; g.setAttribute('centro', new T.InstancedBufferAttribute(centro, 3)); g.setAttribute('uvr', new T.InstancedBufferAttribute(uvr, 4)); g.setAttribute('tam', new T.InstancedBufferAttribute(tam, 2));
+      const m = new T.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 5; this.gNomes[lado].add(m);
+    }
+  }
+  moverNome(ref, x, y, z) { const q = this.nomes?.get(ref); if (!q) return; const a = this.gNomes[q[0]].children[0].geometry.attributes.centro; a.setXYZ(q[1], x, y, z); a.needsUpdate = true; }
   // ---------- câmera ----------
   alturaDa(lado) { return (lado === 'base' ? this.zBase() : 0) + (this.grupo?.position.z || 0); }
   vista(v, ja) {
@@ -355,11 +394,12 @@ export class Palco {
   clique(e) {
     if (!this.grupo) return;
     const b = this.tela.getBoundingClientRect(), v = new T.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), ray = new T.Raycaster(); ray.setFromCamera(v, this.cam);
-    const alvo = []; this.camadas.forEach((k, i) => { if (!k.ver) return; alvo.push(k.cobre); if (this.ver.substrato) alvo.push(k.folha); });
-    if (this.ver.pecas) for (const s of [0, 1]) if (this.gPecas[s].parent.visible) alvo.push(...this.gPecas[s].children);
+    this.acertarLotes();
+    const alvo = []; this.camadas.forEach((k, i) => { if (!k.ver) return; if (k.cobre.visible) alvo.push(k.cobre); if (this.ver.substrato) alvo.push(k.folha); });
+    if (this.ver.pecas) for (const s of [0, 1]) if (this.gPecas[s].parent.visible) alvo.push(...this.gPecas[s].children.filter((o) => o.visible));
     // vale só o que está na frente: peça, cobre ou a folha isolante, que tapa o que há atrás dela
     const x = ray.intersectObjects(alvo, true)[0]; if (!x) return this.aoClicar({});
-    if (x.object.userData.ref) return this.aoClicar({ peca: x.object.userData.ref });
+    if (x.object.userData.refs) return this.aoClicar({ peca: x.object.userData.refs[x.instanceId] });
     const i = x.object.userData.camada; if (i === undefined) return this.aoClicar({});
     const k = this.camadas[i], j = x.faceIndex * 3, f = k.faixas; let a = 0, z = f.length - 1;
     while (a < z) { const m = (a + z + 1) >> 1; if (f[m].ini <= j) a = m; else z = m - 1; }
@@ -373,13 +413,12 @@ export class Palco {
     this.ultimo = { redes, pecas, pino }; if (!this.grupo) return;
     for (const o of [...this.gRealce.children]) { o.geometry.dispose(); o.material.dispose(); this.gRealce.remove(o); }
     const foco = redes.length || pecas.length, aberto = this.sep > 0.02, n = this.camadas.length;
-    for (const { env, p } of this.pecas.values()) {
-      const some = foco && !pecas.includes(p.ref);
-      env.traverse((o) => { if (o.isMesh) { o.userData.orig ??= o.material; o.material = some ? (this.mFantasma ??= new T.MeshStandardMaterial({ color: '#9fb0ba', transparent: true, opacity: 0.13, depthWrite: false })) : o.userData.orig; } });
-      if (pecas.includes(p.ref)) {
-        const m = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(p.w + 0.5, p.d + 0.5, p.h + 0.3)), new T.LineBasicMaterial({ color: '#ffe14d', depthTest: false })); m.renderOrder = 7;
-        m.position.set(p.x, p.y, p.lado === 'base' ? this.zBase() - p.h / 2 - 0.1 : p.h / 2 + 0.1); m.rotation.z = p.rot * Math.PI / 180; m.visible = this.ver.pecas && (p.lado === 'base' ? this.fBase : this.fTopo).visible; this.gRealce.add(m);
-      }
+    // o que não está selecionado fica apagado enquanto houver seleção
+    this.acesas = foco ? new Set(pecas) : null; this.sujo = true;
+    for (const ref of pecas) {
+      const p = this.pecas.get(ref)?.p; if (!p) continue;
+      const m = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(p.w + 0.5, p.d + 0.5, p.h + 0.3)), new T.LineBasicMaterial({ color: '#ffe14d', depthTest: false })); m.renderOrder = 7;
+      m.position.set(p.x, p.y, p.lado === 'base' ? this.zBase() - p.h / 2 - 0.1 : p.h / 2 + 0.1); m.rotation.z = p.rot * Math.PI / 180; m.visible = this.ver.pecas && (p.lado === 'base' ? this.fBase : this.fTopo).visible; this.gRealce.add(m);
     }
     // a rede acende em cada camada com a cor da camada; com a placa fechada, as de dentro aparecem através da placa
     this.camadas.forEach((k, i) => {

@@ -38,6 +38,8 @@ const quadro = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r
 async function tentar(texto, f) { ocupado(texto); await quadro(); try { return await f(); } catch (e) { recado(e.message || String(e)); return null; } finally { ocupado(''); } }
 function lerArquivo(url) { return new Promise((ok, no) => { const x = new XMLHttpRequest(), erro = () => no(new Error(tr('Não foi possível ler o arquivo preparado para a tela.'))); x.open('GET', url); x.setRequestHeader('X-Bord', CHAVE); x.responseType = 'arraybuffer'; x.onload = () => (x.response?.byteLength ? ok(x.response) : erro()); x.onerror = erro; x.send(); }); }
 const lerJson = async (url) => JSON.parse(new TextDecoder().decode(await lerArquivo(url)));
+// a cena chega num arquivo só: um índice em JSON e, depois dele, os blocos de números que vão direto para a placa de vídeo
+const lerCena = async (url) => { const b = await lerArquivo(url), v = new DataView(b), n = v.getUint32(4, true); if (v.getUint32(0) !== 0x42433344) throw new Error(tr('Não foi possível ler o arquivo preparado para a tela.')); const c = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 8, n))); c.buf = b; c.ini = 8 + n; return c; };
 const b64 = (u8) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',', 2)[1]); r.onerror = no; r.readAsDataURL(new Blob([u8])); });
 
 // ---------- abrir ----------
@@ -52,7 +54,7 @@ async function abrir(caminho, denovo) {
   await quadro();
   if (palco) {
     if (!manter) { palco.sep = 0; $('#c-sep').value = 0; $('#c-sep-v').textContent = '0 %'; }
-    palco.medir(); await tentar(tr('Montando a visualização 3D…'), async () => palco.montar(await lerJson(d.cena), manter));
+    palco.medir(); await tentar(tr('Montando a visualização 3D…'), async () => palco.montar(await lerCena(d.cena), manter));
   }
   pintarCamadas(); arrumarPaineis(); hist.length = 0; sel = null; dadosDaPlaca(); destacar({});
   pecasReais(minha); await carregarEsquema(manter);
