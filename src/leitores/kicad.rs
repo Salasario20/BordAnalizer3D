@@ -142,7 +142,7 @@ pub fn ler_kicad(caminho: &str) -> Res<Placa> {
         return Err(erro!("{0} não é uma placa do KiCad 6 ou posterior. Abra no KiCad, salve novamente e abra o arquivo salvo.", nome));
     }
     let incompleto = || erro!("{0} está incompleto ou em um formato não suportado. Abra no KiCad, salve novamente e abra o arquivo salvo.", nome);
-    let raiz = sexpr::ler(&texto).map_err(|_| incompleto())?;
+    let raiz = sexpr::ler_sem(&texto, &["uuid", "tstamp"]).map_err(|_| incompleto())?;
     // um arquivo com defeito não pode derrubar o programa: qualquer pânico da leitura vira a mensagem de arquivo incompleto
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Kicad::novo(raiz, caminho).montar())) {
         Ok(r) => r,
@@ -166,7 +166,7 @@ fn nomes_padrao(r: &mut No) {
                             let novo = match k { 0 => "F.Cu".to_string(), 31 => "B.Cu".to_string(), _ => format!("In{k}.Cu") };
                             troca.insert(nome, novo.clone());
                             if let No::L(v) = x {
-                                v[1] = No::T(novo);
+                                v[1] = No::T(novo.into());
                             }
                         }
                     }
@@ -184,8 +184,8 @@ fn nomes_padrao(r: &mut No) {
             for (i, c) in v.iter_mut().enumerate() {
                 match c {
                     No::T(s) if eh && i > 0 => {
-                        if let Some(n) = troca.get(s.as_str()) {
-                            *s = n.clone();
+                        if let Some(n) = troca.get(s.as_ref()) {
+                            *s = n.clone().into();
                         }
                     }
                     No::L(_) => andar(c, troca),
@@ -197,8 +197,8 @@ fn nomes_padrao(r: &mut No) {
     andar(r, &troca);
 }
 
-struct Kicad {
-    r: No,
+struct Kicad<'a> {
+    r: No<'a>,
     caminho: String,
     avisos: Vec<String>,
     redes: HashMap<String, String>,
@@ -214,8 +214,8 @@ struct Juntado {
     borda: Vec<Vec<P>>,
 }
 
-impl Kicad {
-    fn novo(mut r: No, caminho: &str) -> Self {
+impl<'a> Kicad<'a> {
+    fn novo(mut r: No<'a>, caminho: &str) -> Self {
         nomes_padrao(&mut r);
         let redes = r.todos("net").filter(|x| x.tem(2)).map(|x| (x.s(1).to_string(), x.s(2).to_string())).collect();
         Kicad { r, caminho: caminho.to_string(), avisos: vec![], redes }

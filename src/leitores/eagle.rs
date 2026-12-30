@@ -294,7 +294,7 @@ impl<'a> Eagle<'a> {
                     let (r, m) = rot(gr.at("rot"));
                     let [x, y] = pos(n("x"), n("y"));
                     let al = gr.at("align").unwrap_or("bottom-left");
-                    let txt = |s: String| Lista::T(s);
+                    let txt = |s: String| Lista::T(s.into());
                     let mut justifica = vec![txt("justify".into())];
                     justifica.extend(["left", "right", "top", "bottom"].iter().filter(|k| al.contains(**k)).map(|k| txt(k.to_string())));
                     if lado == "base" {

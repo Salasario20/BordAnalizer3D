@@ -442,7 +442,7 @@ impl Altium {
             let alt = h * U;
             if let Some(lado) = seri(cam) {
                 if alt > 0.0 && alt < 30.0 && !texto.is_empty() && !texto.starts_with(['.', '\'']) && !texto.ends_with(['.', '\'']) && texto.chars().count() < 200 {
-                    let txt = |s: &str| Lista::T(s.to_string());
+                    let txt = |s: &str| Lista::T(s.to_string().into());
                     let mut justifica = vec![txt("justify"), txt("left"), txt("bottom")];
                     if esp != 0 {
                         justifica.push(txt("mirror"));

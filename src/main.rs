@@ -48,6 +48,32 @@ fn conferir(args: &[String]) -> Result<serde_json::Value, erro::Erro> {
     Ok(r)
 }
 
+/// Quanto tempo leva cada etapa de abrir a placa, e o pico de memória. Serve para medir otimizações.
+fn tempos(arquivo: &str) {
+    use std::time::Instant;
+    let ms = |t: Instant| (t.elapsed().as_secs_f64() * 1000.0).round();
+    let tmp = std::env::temp_dir().join(format!("bord-tempos-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&tmp);
+    let t0 = Instant::now();
+    let placa = match abrir::abrir_placa(arquivo, &tmp.to_string_lossy(), &|_| {}) {
+        Ok(p) => p,
+        Err(e) => return imprimir(&serde_json::json!({ "erro": e.0 }).to_string()),
+    };
+    let ler = ms(t0);
+    let t = Instant::now();
+    let cobre = cobre::unir(&placa);
+    let unir = ms(t);
+    let t = Instant::now();
+    let c = cena::montar(&placa, &cobre);
+    let cena = ms(t);
+    let t = Instant::now();
+    let bytes = serde_json::to_vec(&c).map_or(0, |b| b.len());
+    let gravar = ms(t);
+    let pico = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmHWM:").and_then(|v| v.split_whitespace().next().and_then(|n| n.parse::<u64>().ok())))).map(|kb| kb / 1024);
+    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "gravar_ms": gravar, "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_MB": pico}).to_string());
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
 /// Escreve na saída sem derrubar o programa quando quem lê fecha antes do fim (`| head`).
 fn imprimir(texto: &str) {
     use std::io::Write;
@@ -66,6 +92,10 @@ fn main() {
                 std::process::exit(2);
             }
         }
+        return;
+    }
+    if args.len() > 2 && args[1] == "--tempos" {
+        tempos(&args[2]);
         return;
     }
     if args.len() > 2 && args[1] == "--despejar" {

@@ -10,7 +10,10 @@ use serde_json::{json, Value};
 use super::{bandeira, circulo, linha, nome_de, normal, orientar, paragrafo, sobre, texto, Esquema, Folha, No, Prim, FINA, MAX_FOLHAS};
 use crate::erro::{Erro, Res};
 use crate::geo::{arco3, P};
-use crate::sexpr::{self, No as S};
+use crate::sexpr;
+
+/// Os esquemas são pequenos e ficam guardados entre as folhas: a árvore é dona do próprio texto.
+type S = sexpr::No<'static>;
 use crate::{erro, t};
 
 fn papel(nome: &str) -> (f64, f64) {
@@ -352,7 +355,7 @@ impl Kicad {
         if texto.trim_start().starts_with("EESchema") {
             return Err(erro!("O esquema {0} é do KiCad 5 ou anterior. Abra no KiCad atual e salve novamente.", nome));
         }
-        let r = sexpr::ler(&texto).map_err(|e| erro!("O esquema {0} está incompleto ({1}).", nome, if e == 1 { t!("parêntese sobrando") } else { t!("arquivo cortado no meio") }))?;
+        let r = sexpr::ler(&texto).map(sexpr::No::dono).map_err(|e| erro!("O esquema {0} está incompleto ({1}).", nome, if e == 1 { t!("parêntese sobrando") } else { t!("arquivo cortado no meio") }))?;
         if r.nome() != "kicad_sch" {
             return Err(erro!("{0} não é um esquema do KiCad.", nome));
         }
