@@ -1,5 +1,36 @@
 # Histórico de versões
 
+## 0.3.0 - 30/12/2026
+
+Versão de otimização. A tela e as funções são as mesmas da 0.2; o programa abre as placas mais rápido, usa menos memória e exige menos da placa de vídeo.
+
+### O que muda para quem usa
+
+- **Abertura mais rápida.** Placa de 8 camadas com 16 020 trilhas: 0,32 s para ler o arquivo, unir o cobre e preparar o 3D, contra 0,95 s na versão 0.2. Placa de 10 camadas com arquivo de 85 MB: 1,3 s, contra 4,1 s. Medido no mesmo computador de 2 núcleos; com mais núcleos o tempo cai mais, porque a leitura, a união e a cena rodam em paralelo.
+- **Menos memória.** A placa de 8 camadas abre com 60 MB, contra 314 MB. A de 10 camadas, com 186 MB, contra 958 MB.
+- **3D mais leve.** O número de chamadas de desenho por quadro caiu de centenas ou milhares para cerca de 40, qualquer que seja o número de componentes. Com a placa fechada, o cobre das camadas internas não é desenhado. A tela monta o 3D em um décimo do tempo.
+- **Executável de 10 MB**, contra 15 MB. O instalador passou de 75 MB para 76 MB: os arquivos da tela já vão comprimidos dentro do executável, e o instalador não consegue comprimi-los de novo.
+- O arquivo `registro.txt` passa a trazer o tempo de cada abertura: leitura, cena e tela.
+
+### Por dentro
+
+- Leitor do KiCad: os textos apontam para o arquivo lido, sem cópia; cada `(xy x y)` é guardado como dois números; os identificadores `uuid` e `tstamp` são descartados na leitura. Do primeiro nível do arquivo só os itens pequenos ficam lidos; trilhas, arcos, vias, planos e componentes são lidos em paralelo na hora de usar.
+- Cada componente do KiCad é montado numa tarefa independente e depois posto na placa na ordem do arquivo. A busca de referência repetida deixou de percorrer a lista inteira a cada componente.
+- União do cobre: cada par camada e rede monta as próprias formas e faz a união numa tarefa do `rayon`. Antes, a divisão da lista ordenada por tamanho deixava quase todo o trabalho numa linha de execução.
+- Cena: só os furos que tocam uma área entram no recorte dela. O recorte, a simplificação e a triangulação rodam em paralelo.
+- A triangulação passou da tela (JavaScript) para o Rust, com a biblioteca `earcut`. A cena vai para a tela num arquivo binário, com as posições e os índices prontos para a placa de vídeo, e a tela cria vistas sobre ele sem copiar.
+- Tela: componentes em lotes instanciados (três formas para os componentes sem modelo; até duas malhas por modelo 3D, com a cor em cada vértice), nomes dos componentes numa imagem só por placa, uma malha de folha isolante para todas as camadas, serigrafia numa malha por face.
+- Os blocos preparados para a tela ficam na memória e saem dela ao serem entregues. Não há mais arquivo temporário para a cena e para o esquema.
+- Os arquivos da tela ficam em gzip dentro do executável e são entregues comprimidos. A dependência `include_dir` saiu.
+- Modo novo de linha de comando: `--tempos ARQUIVO` mostra o tempo de cada etapa, o pico de memória e a diferença de área entre os triângulos e o contorno.
+
+### Conferência
+
+- As 211 placas de teste (KiCad, Altium, Eagle, ODB++ e IPC-2581) dão resultado idêntico ao da versão 0.2 em leitura, resumo, modelos 3D, esquema e lista de trilhas. Na cena, 121 placas têm diferença só na simplificação do contorno: mesmas redes, mesmo número de polígonos e de pontos, e área de cada rede até 1,5 % diferente em formas de cerca de 1 mm².
+- A área dos triângulos confere com a área do contorno em todas as placas: maior diferença relativa de 0,012 %.
+- Capturas de tela da versão 0.2 e da 0.3, na mesma posição de câmera, diferem em menos de 0,3 % dos pixels.
+- O tempo de cada quadro não foi medido em placa de vídeo real: os testes rodam com desenho 3D por software.
+
 ## 0.2.0 - 29/12/2026
 
 O programa foi reescrito em Rust. A tela e as funções são as mesmas da versão 0.1; mudou o que há por trás dela.

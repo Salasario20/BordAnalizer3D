@@ -70,6 +70,7 @@ Without it the program works, and components with no model in the project are sh
 | `--peca FILE REF` and `--rede FILE NET [X Y LAYER]` | What the **Data** panel shows |
 | `--modelos FILE` | The 3D model picked for each component |
 | `--trilhas FILE` | The tracks, with layer and net |
+| `--tempos FILE` | The time of each stage of opening (reading, copper union, scene, triangulation), the peak memory and the largest area difference between the triangles and the outline. Used to measure optimisations |
 | `--versao` | The version |
 
 On Windows the executable is a "window" program, with no console. The output of these modes appears when redirected: `BordAnalizer3D.exe --resumo board.kicad_pcb > summary.json`.
@@ -79,7 +80,7 @@ With the `BORD_DEPURAR` variable set, the window accepts the embedded browser's 
 ## Tests
 
 ```sh
-cargo test --release           # 37 tests, under 1 second once built
+cargo test --release           # 38 tests, under 1 second once built
 python tools/textos.py         # untranslated texts: must show 0 and 0 for the three languages
 python tools/conferir_links.py # links and images in the documentation
 ```

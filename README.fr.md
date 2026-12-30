@@ -45,15 +45,19 @@ Les images à 4 couches montrent la [bitaxeUltra](https://github.com/skot/bitaxe
 
 ## Un seul exécutable, en Rust
 
-À partir de la version 0.2, tout le programme est écrit en Rust : les lecteurs des cinq formats de carte et des trois formats de schéma, l'union du cuivre, le lien entre schéma et carte, les données des panneaux, les langues et la fenêtre. Le résultat est **un exécutable d'environ 15 Mo**, sans Python et sans rien d'autre à installer.
+À partir de la version 0.2, tout le programme est écrit en Rust : les lecteurs des cinq formats de carte et des trois formats de schéma, l'union du cuivre, le lien entre schéma et carte, les données des panneaux, les langues et la fenêtre. Le résultat est **un exécutable d'environ 10 Mo**, sans Python et sans rien d'autre à installer.
 
-| | Version 0.1 (Python) | Version 0.2 (Rust) |
-|---|---|---|
-| Programme d'installation | 173 Mo | 75 Mo, dont 70 Mo pour la bibliothèque de modèles 3D |
-| Programme, sans la bibliothèque 3D | environ 100 Mo, avec Python et Qt | 15 Mo |
-| Ouvrir une carte de 8 couches et 16 020 pistes et préparer la vue 3D | 3,4 s | 1,3 s |
+| | Version 0.1 (Python) | Version 0.2 (Rust) | Version 0.3 (Rust, optimisée) |
+|---|---|---|---|
+| Programme d'installation | 173 Mo | 75 Mo, dont 70 Mo pour la bibliothèque de modèles 3D | 76 Mo |
+| Programme, sans la bibliothèque 3D | environ 100 Mo, avec Python et Qt | 15 Mo | 10 Mo |
+| Ouvrir une carte de 8 couches et 16 020 pistes et préparer la vue 3D | 3,4 s | 0,95 s | 0,32 s |
+| Mémoire utilisée pour ouvrir cette carte | non mesurée | 314 Mo | 60 Mo |
+| Appels de dessin par image, sur cette carte | non mesurés | 743 | 40 |
 
 Temps mesurés sur le même ordinateur à 2 cœurs, avec la même carte (Jetson Nano Baseboard, un projet public d'Antmicro).
+
+La version 0.3 garde l'écran et les fonctions et réduit le temps, la mémoire et le travail de la carte graphique. [How it works](docs/como-funciona.en.md#measured-times) montre d'où vient chaque gain (en anglais).
 
 L'écran reste une page (HTML, CSS et [three.js](https://threejs.org)), affichée dans une fenêtre native par le composant de navigateur de Windows (WebView2). C'est le même montage que les applications faites avec Tauri. La page ne fait que dessiner : toute la lecture des fichiers et tous les calculs se font en Rust. [How it works](docs/como-funciona.en.md) explique chaque partie (en anglais).
 

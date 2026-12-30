@@ -45,15 +45,19 @@ Die Bilder mit 4 Lagen zeigen die [bitaxeUltra](https://github.com/skot/bitaxe) 
 
 ## Eine ausführbare Datei, in Rust
 
-Ab Version 0.2 ist das ganze Programm in Rust geschrieben: die Leser der fünf Leiterplatten- und der drei Schaltplanformate, die Vereinigung des Kupfers, die Verknüpfung von Schaltplan und Leiterplatte, die Daten der Fenster, die Sprachen und das Fenster. Das Ergebnis ist **eine ausführbare Datei von etwa 15 MB**, ohne Python und ohne weitere Installation.
+Ab Version 0.2 ist das ganze Programm in Rust geschrieben: die Leser der fünf Leiterplatten- und der drei Schaltplanformate, die Vereinigung des Kupfers, die Verknüpfung von Schaltplan und Leiterplatte, die Daten der Fenster, die Sprachen und das Fenster. Das Ergebnis ist **eine ausführbare Datei von etwa 10 MB**, ohne Python und ohne weitere Installation.
 
-| | Version 0.1 (Python) | Version 0.2 (Rust) |
-|---|---|---|
-| Installationsprogramm | 173 MB | 75 MB, davon 70 MB die Bibliothek der 3D-Modelle |
-| Programm ohne die 3D-Bibliothek | etwa 100 MB, mit Python und Qt | 15 MB |
-| Leiterplatte mit 8 Lagen und 16 020 Leiterbahnen öffnen und die 3D-Ansicht vorbereiten | 3,4 s | 1,3 s |
+| | Version 0.1 (Python) | Version 0.2 (Rust) | Version 0.3 (Rust, optimiert) |
+|---|---|---|---|
+| Installationsprogramm | 173 MB | 75 MB, davon 70 MB die Bibliothek der 3D-Modelle | 76 MB |
+| Programm ohne die 3D-Bibliothek | etwa 100 MB, mit Python und Qt | 15 MB | 10 MB |
+| Leiterplatte mit 8 Lagen und 16 020 Leiterbahnen öffnen und die 3D-Ansicht vorbereiten | 3,4 s | 0,95 s | 0,32 s |
+| Speicherbedarf beim Öffnen dieser Leiterplatte | nicht gemessen | 314 MB | 60 MB |
+| Zeichenaufrufe pro Bild bei dieser Leiterplatte | nicht gemessen | 743 | 40 |
 
 Gemessen auf demselben Rechner mit 2 Kernen und derselben Leiterplatte (Jetson Nano Baseboard, ein öffentliches Projekt von Antmicro).
+
+Version 0.3 behält Bildschirm und Funktionen bei und senkt Zeit, Speicherbedarf und die Arbeit der Grafikkarte. [How it works](docs/como-funciona.en.md#measured-times) zeigt, woher jeder Gewinn kommt (auf Englisch).
 
 Der Bildschirm ist weiterhin eine Seite (HTML, CSS und [three.js](https://threejs.org)), die in einem nativen Fenster von der Browserkomponente von Windows (WebView2) angezeigt wird. So arbeiten auch Programme, die mit Tauri gebaut sind. Die Seite zeichnet nur: Alles Lesen von Dateien und alles Rechnen geschieht in Rust. [How it works](docs/como-funciona.en.md) erklärt jeden Teil (auf Englisch).
 

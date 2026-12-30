@@ -43,15 +43,19 @@ As imagens de 4 camadas mostram a [bitaxeUltra](https://github.com/skot/bitaxe),
 
 ## Um executável, em Rust
 
-A partir da versão 0.2 o programa inteiro é escrito em Rust: os leitores dos cinco formatos de placa e dos três de esquema, a união do cobre, a ligação entre esquema e placa, os dados dos painéis, os idiomas e a janela. O resultado é **um executável de cerca de 15 MB**, sem Python e sem nada para instalar à parte.
+A partir da versão 0.2 o programa inteiro é escrito em Rust: os leitores dos cinco formatos de placa e dos três de esquema, a união do cobre, a ligação entre esquema e placa, os dados dos painéis, os idiomas e a janela. O resultado é **um executável de cerca de 10 MB**, sem Python e sem nada para instalar à parte.
 
-| | Versão 0.1 (Python) | Versão 0.2 (Rust) |
-|---|---|---|
-| Instalador | 173 MB | 75 MB, dos quais 70 MB são a biblioteca de modelos 3D |
-| Programa, sem a biblioteca 3D | cerca de 100 MB, com o Python e o Qt | 15 MB |
-| Abrir placa de 8 camadas e 16 020 trilhas e preparar o 3D | 3,4 s | 1,3 s |
+| | Versão 0.1 (Python) | Versão 0.2 (Rust) | Versão 0.3 (Rust, otimizada) |
+|---|---|---|---|
+| Instalador | 173 MB | 75 MB, dos quais 70 MB são a biblioteca de modelos 3D | 76 MB |
+| Programa, sem a biblioteca 3D | cerca de 100 MB, com o Python e o Qt | 15 MB | 10 MB |
+| Abrir placa de 8 camadas e 16 020 trilhas e preparar o 3D | 3,4 s | 0,95 s | 0,32 s |
+| Memória usada para abrir essa placa | não medida | 314 MB | 60 MB |
+| Chamadas de desenho por quadro, nessa placa | não medidas | 743 | 40 |
 
 Tempos medidos no mesmo computador de 2 núcleos, com a mesma placa (base do Jetson Nano, projeto público da Antmicro).
+
+A versão 0.3 mantém a tela e as funções e reduz o tempo, a memória e o trabalho da placa de vídeo. [Como funciona](docs/como-funciona.md#tempos-medidos) mostra de onde veio cada ganho.
 
 A tela continua sendo uma página (HTML, CSS e [three.js](https://threejs.org)), mostrada dentro de uma janela nativa pelo componente de navegador do próprio Windows (WebView2). É o mesmo arranjo dos programas feitos com Tauri. A página só desenha: toda leitura de arquivo e todo cálculo ficam no Rust. O documento [Como funciona](docs/como-funciona.md) explica cada parte.
 

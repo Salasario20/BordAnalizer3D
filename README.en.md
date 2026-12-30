@@ -47,13 +47,17 @@ The 4-layer images show the [bitaxeUltra](https://github.com/skot/bitaxe) by Sko
 
 From version 0.2 on, the whole program is written in Rust: the readers for the five board formats and the three schematic formats, the copper union, the link between schematic and board, the panel data, the languages and the window. The result is **one executable of about 15 MB**, with no Python and nothing else to install.
 
-| | Version 0.1 (Python) | Version 0.2 (Rust) |
-|---|---|---|
-| Installer | 173 MB | 75 MB, of which 70 MB are the 3D model library |
-| Program, without the 3D library | about 100 MB, with Python and Qt | 15 MB |
-| Open an 8-layer board with 16,020 tracks and prepare the 3D view | 3.4 s | 1.3 s |
+| | Version 0.1 (Python) | Version 0.2 (Rust) | Version 0.3 (Rust, optimised) |
+|---|---|---|---|
+| Installer | 173 MB | 75 MB, of which 70 MB are the 3D model library | 76 MB |
+| Program, without the 3D library | about 100 MB, with Python and Qt | 15 MB | 10 MB |
+| Open an 8-layer board with 16,020 tracks and prepare the 3D view | 3.4 s | 0.95 s | 0.32 s |
+| Memory used to open that board | not measured | 314 MB | 60 MB |
+| Draw calls per frame, on that board | not measured | 743 | 40 |
 
 Times measured on the same 2-core computer with the same board (Jetson Nano baseboard, a public Antmicro design).
+
+Version 0.3 keeps the screen and the features and cuts time, memory and the work of the graphics card. [How it works](docs/como-funciona.en.md#measured-times) shows where each gain came from.
 
 The screen is still a page (HTML, CSS and [three.js](https://threejs.org)), shown inside a native window by the browser component that ships with Windows (WebView2). This is the same arrangement used by Tauri applications. The page only draws: all file reading and all calculation happen in Rust. [How it works](docs/como-funciona.en.md) explains each part.
 

@@ -36,10 +36,16 @@ impl Servidor {
                 let endereco = pedido.url().to_string();
                 let mut corpo = vec![];
                 let _ = pedido.as_reader().take(64 * 1024 * 1024).read_to_end(&mut corpo);
-                let r = if de_casa { ponte.responder(&metodo, &endereco, chave.as_deref(), &corpo) } else { crate::ponte::Resposta { estado: 403, tipo: "text/plain", corpo: b"recusado".to_vec() } };
+                let r = if de_casa { ponte.responder(&metodo, &endereco, chave.as_deref(), &corpo) } else { crate::ponte::Resposta { estado: 403, tipo: "text/plain", corpo: b"recusado".to_vec(), gzip: false } };
+                let gzip = r.gzip;
                 let mut resposta = tiny_http::Response::from_data(r.corpo).with_status_code(r.estado);
                 for (k, v) in [("Content-Type", r.tipo), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")] {
                     if let Ok(h) = tiny_http::Header::from_bytes(k.as_bytes(), v.as_bytes()) {
+                        resposta.add_header(h);
+                    }
+                }
+                if gzip {
+                    if let Ok(h) = tiny_http::Header::from_bytes(&b"Content-Encoding"[..], &b"gzip"[..]) {
                         resposta.add_header(h);
                     }
                 }

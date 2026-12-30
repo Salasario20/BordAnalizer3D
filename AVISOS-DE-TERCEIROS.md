@@ -29,7 +29,7 @@ Baixadas pelo `cargo` na compilação. A lista completa, com as versões, está 
 | [serde_json](https://github.com/serde-rs/json) | JSON | MIT ou Apache-2.0 |
 | [regex](https://github.com/rust-lang/regex) e [fancy-regex](https://github.com/fancy-regex/fancy-regex) | Expressões regulares | MIT ou Apache-2.0, e MIT |
 | [tiny_http](https://github.com/tiny-http/tiny-http) | Servidor local que atende a tela | MIT ou Apache-2.0 |
-| [include_dir](https://github.com/Michael-F-Bryan/include_dir) | Arquivos da tela dentro do executável | MIT |
+| [earcut](https://github.com/georust/earcut) | Triangulação das áreas de cobre para o 3D | MIT ou Apache-2.0 |
 | [encoding_rs](https://github.com/hsivonen/encoding_rs) | Textos em Windows-1252 do Altium | MIT ou Apache-2.0, e BSD-3-Clause |
 | [unicode-normalization](https://github.com/unicode-rs/unicode-normalization) | Comparação de nomes com acento | MIT ou Apache-2.0, e Unicode-3.0 |
 | [sha2](https://github.com/RustCrypto/hashes), [base64](https://github.com/marshallpierce/rust-base64) | Chave dos modelos convertidos e imagens do esquema | MIT ou Apache-2.0 |

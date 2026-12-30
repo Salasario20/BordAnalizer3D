@@ -72,7 +72,8 @@ fn tempos(arquivo: &str) {
     let t = Instant::now();
     let bytes = c.binario().len();
     let gravar = ms(t);
-    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "triangular_ms": gravar, "erro_da_malha": c.erro_da_malha(), "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_ler_MB": pico_ler, "pico_unir_MB": pico_unir, "pico_MB": pico()}).to_string());
+    let pico_fim = pico();
+    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "triangular_ms": gravar, "erro_da_malha": c.erro_da_malha(), "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_ler_MB": pico_ler, "pico_unir_MB": pico_unir, "pico_MB": pico_fim}).to_string());
     let _ = std::fs::remove_dir_all(&tmp);
 }
 

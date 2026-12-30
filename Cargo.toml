@@ -1,6 +1,6 @@
 [package]
 name = "bordanalizer3d"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
 description = "Esquema e placa em 3D, lado a lado, camada por camada. Somente leitura."
@@ -27,7 +27,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 regex = "1"
 fancy-regex = "0.14"
 tiny_http = "0.12"
-include_dir = "0.7"
 unicode-normalization = "0.1"
 encoding_rs = "0.8"
 base64 = "0.22"
@@ -39,6 +38,7 @@ earcut = "0.4.13"
 
 [build-dependencies]
 winresource = "0.1"
+flate2 = "1"
 
 [profile.release]
 opt-level = 3

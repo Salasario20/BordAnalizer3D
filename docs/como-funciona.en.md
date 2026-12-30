@@ -52,7 +52,7 @@ The source code, its comments and the file names are in Portuguese. This table g
 | `src/leitores/ipc2581.rs` | IPC-2581, including negative planes | 475 |
 | `src/esquema/` ("schematic") | KiCad, Altium and Eagle schematics, and the link to the board | 2,240 |
 | `src/geo.rs` and `cobre.rs` ("copper") | Polygon union, difference, offset and simplification; copper per layer and net | 460 |
-| `src/cena.rs` ("scene") | The shapes the screen draws in 3D | 215 |
+| `src/cena.rs` ("scene") | The shapes the screen draws in 3D, already as triangles | 400 |
 | `src/dados.rs` ("data") | What the **Data** panel shows | 150 |
 | `src/modelos.rs` | Picks the 3D model of each component | 320 |
 | `src/sessao.rs` | The open board, saved options and recent files | 250 |
@@ -64,10 +64,12 @@ The source code, its comments and the file names are in Portuguese. This table g
 ## From the board to 3D
 
 1. **Reading.** Each format has a reader that produces the same model (`Placa`): layers, tracks, pads, planes, holes, components and silkscreen, in millimetres, with Y pointing up.
-2. **Copper union.** `cobre::unir` merges, for each layer and net pair, the tracks, pads and planes into areas. The union is done by the `i_overlay` library, and the pairs are computed in parallel with `rayon`, largest first.
-3. **Scene.** `cena::montar` simplifies the areas and produces a JSON with **every** copper layer, the holes with the net of each via, the components and the silkscreen. The JSON reaches the screen through its own address (`/tmp/cena.json`), not inside the request's answer, because on a large board it is several megabytes.
-4. **One mesh per layer.** `palco.js` triangulates the polygons with the earcut algorithm and builds **one mesh per layer**, not one per net. A table records which range of triangles belongs to each net. The copper of an 8-layer board therefore costs 8 draw calls.
-5. **Insulating sheets.** Each copper layer carries a sheet of substrate as thick as the distance to the next layer. Stacked, the sheets rebuild the board. Apart, they show each layer.
+2. **Copper union.** `cobre::unir` merges, for each layer and net pair, the tracks, pads and planes into areas. The union is done by the `i_overlay` library. Each pair is its own `rayon` task, which builds the shapes and runs the union; the largest pairs go first.
+3. **Scene.** `cena::montar` cuts the holes (only those that touch each area), simplifies the outlines and **triangulates** everything in parallel, with the `earcut` library. The result is a binary file (`/tmp/cena.bin`): a JSON index with the components, the holes and the layers, followed by the position and index blocks of each mesh. The screen fetches the file once and the program drops it from memory.
+4. **One mesh per layer.** `palco.js` computes no geometry: it creates views over the received blocks, with no copy, and hands them to the graphics card. Each copper layer is **one mesh**, not one per net, and a table records which range of triangles belongs to each net. With the board closed, the copper of the inner layers is not drawn, because the sheet above hides it.
+5. **Insulating sheets.** Each copper layer carries a sheet of substrate as thick as the distance to the next layer. The sheet mesh is a single one, 1 mm tall, stretched for each layer. Stacked, the sheets rebuild the board. Pulled apart, they show each layer.
+6. **Components in batches.** Every copy of the same shape with the same material goes out in one draw call (`InstancedMesh`). A component with no 3D model is made of stretched boxes, cylinders and discs, and a whole board uses three shapes. A real 3D model carries its colour in each vertex and has at most two meshes, plastic and metal; five hundred identical capacitors cost two calls. Each batch has a second draw for the components dimmed while something is selected.
+7. **Names.** The component names of one face live in a single image and are drawn in one call, at a constant size on screen.
 
 ### Layer depth
 
@@ -156,15 +158,39 @@ The tests check the length, the widths and the track count against the same numb
 
 ## Measured times
 
-Measured on a 2-core computer, from process start to finished result. Best of three runs.
+Measured on a 2-core computer with `BordAnalizer3D --tempos FILE`: from the start of reading until the scene is ready for the screen. Best of three runs. Version 0.2 was measured with the same mode, added to its code.
 
-| Board | Layers | Tracks | Read and copper union | With the 3D scene | Version 0.1 (Python), with the scene |
-|---|---|---|---|---|---|
-| bitaxeUltra | 4 | 933 | 0.06 s | 0.13 s | 0.9 s |
-| HackRF One | 4 | 3,817 | 0.20 s | 0.72 s | 2.0 s |
-| Jetson Nano baseboard | 8 | 16,020 | 0.83 s | 1.0 s | 3.4 s |
+| Board | Layers | Tracks | Version 0.2 | Version 0.3 | Peak memory, 0.2 | Peak memory, 0.3 |
+|---|---|---|---|---|---|---|
+| Sniffer-CAN | 2 | 301 | 0.035 s | 0.032 s | 17 MB | 16 MB |
+| HackRF One | 4 | 3,817 | 0.57 s | 0.18 s | 76 MB | 54 MB |
+| Jetson Nano baseboard | 8 | 16,020 | 0.95 s | 0.32 s | 314 MB | 60 MB |
+| Jetson AGX Thor baseboard (85 MB file) | 10 | 47,627 | 4.1 s | 1.3 s | 958 MB | 186 MB |
 
-On the 8-layer board, the scene is 3.6 MB, the screen takes 0.4 s to build the meshes and the frame has about 297 thousand triangles. Highlighting GND on every layer takes 14 ms. These three numbers were measured with software 3D rendering, without a graphics card.
+In version 0.1, in Python, the 8-layer board took 3.4 s.
+
+The screen, measured with the board open and still:
+
+| Board | Draw calls per frame, 0.2 | 0.3 | Triangles per frame, 0.2 | 0.3 | Time for the screen to build the 3D, 0.2 | 0.3 |
+|---|---|---|---|---|---|---|
+| Sniffer-CAN | 124 | 46 | 42 thousand | 42 thousand | under 0.1 s | under 0.1 s |
+| HackRF One | 838 | 34 | 348 thousand | 297 thousand | 0.32 s | under 0.1 s |
+| Jetson Nano baseboard | 743 | 40 | 297 thousand | 186 thousand | 0.30 s | 0.05 s |
+| Jetson AGX Thor baseboard | 2,204 | 46 | 1.08 million | 587 thousand | 2.4 s | 0.23 s |
+
+Draw calls and triangles are counted by three.js itself and do not depend on the computer. The time of each frame depends on the graphics card and **was not measured on a real graphics card**: the tests run with software 3D rendering. Highlighting GND on every layer takes 12 ms on the 8-layer board and 37 ms on the 10-layer one.
+
+### Where the gain of version 0.3 came from
+
+| Change | Effect |
+|---|---|
+| The KiCad reader no longer copies each item of the file: the texts point into the file as read, and each `(xy x y)` becomes two numbers | Reading twice as fast, with a third of the memory |
+| Only the small items of the top level stay parsed. Tracks, vias, planes and components are parsed in parallel, when used | Memory no longer grows with the size of the file |
+| Only the holes that touch an area enter its cut, and the cut runs in parallel | Scene preparation 4 to 6 times faster |
+| One task per layer and net pair in the copper union | The union now uses every core. Before, the list sorted by size left the weight on a single core |
+| Triangulation in Rust, in parallel, and a binary scene | The screen builds the 3D in a tenth of the time |
+| Components in instanced batches, names in one image, inner copper hidden while the board is closed | From hundreds or thousands of draw calls to about 40 |
+| Screen files stored as gzip inside the executable and served compressed | Executable from 15 MB to 10 MB |
 
 ### Where the heavy work happens
 
@@ -173,7 +199,8 @@ On the 8-layer board, the scene is 3.6 MB, the screen takes 0.4 s to build the m
 | Reading board and schematic files | Rust |
 | Copper union, clearances and negative planes | Rust (`i_overlay`), in parallel |
 | Linking the schematic to the board, and panel data | Rust |
-| Triangulation and drawing | JavaScript compiled by the embedded browser's engine, and the GPU |
+| Hole cutting, simplification and triangulation | Rust (`i_overlay` and `earcut`), in parallel |
+| Drawing | Graphics card, with the meshes delivered ready. The JavaScript only organises the scene |
 | STEP model conversion | OpenCascade in WebAssembly, off the screen thread |
 
 ## Checked against the Python version
@@ -210,4 +237,4 @@ The comparison can be repeated with `tools/comparar_versoes.py`.
 | No Gerber and no repair-shop boardview | Gerber carries neither components nor nets. Boardview formats have no reader |
 | KiCad 5 or earlier schematics | The old format has no reader |
 | At most 200 schematic sheets | A guard against broken files |
-| Copper triangulation happens on the screen | It is fast enough (0.4 s on the 8-layer board). It can move to Rust if a larger board shows the need |
+| The time of each frame was not measured on a real graphics card | The tests run without a graphics card. The count of draw calls and triangles is exact; frames per second depend on the computer |

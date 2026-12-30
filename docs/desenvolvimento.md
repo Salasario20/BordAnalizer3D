@@ -70,6 +70,7 @@ Sem ela o programa funciona, e os componentes sem modelo no projeto aparecem com
 | `--peca ARQUIVO REF` e `--rede ARQUIVO REDE [X Y CAMADA]` | O que o painel **Dados** mostra |
 | `--modelos ARQUIVO` | O modelo 3D escolhido para cada componente |
 | `--trilhas ARQUIVO` | As trilhas, com camada e rede |
+| `--tempos ARQUIVO` | O tempo de cada etapa da abertura (leitura, união do cobre, cena, triangulação), o pico de memória e a maior diferença de área entre os triângulos e o contorno. Serve para medir otimizações |
 | `--versao` | A versão |
 
 No Windows o executável é do tipo "janela", sem console. A saída desses modos aparece quando é redirecionada: `BordAnalizer3D.exe --resumo placa.kicad_pcb > resumo.json`.
@@ -79,7 +80,7 @@ Com a variável `BORD_DEPURAR` definida, a janela aceita as ferramentas de desen
 ## Testes
 
 ```sh
-cargo test --release           # 37 testes, menos de 1 segundo depois de compilado
+cargo test --release           # 38 testes, menos de 1 segundo depois de compilado
 python tools/textos.py         # textos sem tradução: tem de mostrar 0 e 0 nos três idiomas
 python tools/conferir_links.py # links e imagens da documentação
 ```

@@ -11,7 +11,6 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use include_dir::{include_dir, Dir};
 use serde_json::{json, Map, Value};
 
 use crate::erro::{Erro, Res};
@@ -22,7 +21,19 @@ use crate::{abrir, cena, erro, esquema, idioma, registro, t};
 pub const NOME: &str = "BordAnalizer3D";
 pub const VERSAO: &str = env!("CARGO_PKG_VERSION");
 
-static WEB: Dir = include_dir!("$CARGO_MANIFEST_DIR/web");
+// os arquivos da tela, em gzip: (nome, bloco comprimido, tamanho original). Gerado por build.rs.
+include!(concat!(env!("OUT_DIR"), "/web.rs"));
+
+fn da_tela(nome: &str) -> Option<&'static (&'static str, &'static [u8], usize)> {
+    WEB.iter().find(|a| a.0 == nome)
+}
+
+fn descomprimir(bloco: &[u8], tamanho: usize) -> Vec<u8> {
+    use std::io::Read;
+    let mut saida = Vec::with_capacity(tamanho);
+    let _ = flate2::read::GzDecoder::new(bloco).read_to_end(&mut saida);
+    saida
+}
 
 /// O que só a janela do programa sabe fazer.
 pub trait Nativo: Send + Sync {
@@ -35,17 +46,19 @@ pub struct Resposta {
     pub estado: u16,
     pub tipo: &'static str,
     pub corpo: Vec<u8>,
+    /// o corpo está em gzip e vai assim para o navegador
+    pub gzip: bool,
 }
 
 impl Resposta {
     fn json(v: &Value) -> Self {
-        Resposta { estado: 200, tipo: "application/json; charset=utf-8", corpo: serde_json::to_vec(v).unwrap_or_default() }
+        Resposta { estado: 200, tipo: "application/json; charset=utf-8", corpo: serde_json::to_vec(v).unwrap_or_default(), gzip: false }
     }
     fn falta() -> Self {
-        Resposta { estado: 404, tipo: "text/plain; charset=utf-8", corpo: b"nao encontrado".to_vec() }
+        Resposta { estado: 404, tipo: "text/plain; charset=utf-8", corpo: b"nao encontrado".to_vec(), gzip: false }
     }
     fn recusa() -> Self {
-        Resposta { estado: 403, tipo: "text/plain; charset=utf-8", corpo: b"recusado".to_vec() }
+        Resposta { estado: 403, tipo: "text/plain; charset=utf-8", corpo: b"recusado".to_vec(), gzip: false }
     }
 }
 
@@ -222,10 +235,10 @@ impl Ponte {
             }
             // a tela busca uma vez só: o bloco sai da memória ao ser entregue
             if let Some(b) = self.prontos.lock().unwrap().remove(nome) {
-                return Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: b };
+                return Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: b, gzip: false };
             }
             return match std::fs::read(self.pasta.join(nome)) {
-                Ok(b) => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: b },
+                Ok(b) => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: b, gzip: false },
                 Err(_) => Resposta::falta(),
             };
         }
@@ -233,14 +246,15 @@ impl Ponte {
             // modelos STEP que a própria placa pediu, pelo número
             let arq = i.parse::<usize>().ok().and_then(|i| self.passos.lock().unwrap().get(i).cloned());
             return match arq.and_then(|a| std::fs::read(a).ok()) {
-                Some(b) => Resposta { estado: 200, tipo: "application/octet-stream", corpo: b },
+                Some(b) => Resposta { estado: 200, tipo: "application/octet-stream", corpo: b, gzip: false },
                 None => Resposta::falta(),
             };
         }
         let nome = if caminho.is_empty() { "index.html" } else { caminho };
-        match WEB.get_file(nome) {
-            Some(f) if nome == "index.html" => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: String::from_utf8_lossy(f.contents()).replace("__CHAVE__", &self.chave).into_bytes() },
-            Some(f) => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: f.contents().to_vec() },
+        match da_tela(nome) {
+            // a página leva a chave desta execução: é a única que o programa descomprime
+            Some(f) if nome == "index.html" => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: String::from_utf8_lossy(&descomprimir(f.1, f.2)).replace("__CHAVE__", &self.chave).into_bytes(), gzip: false },
+            Some(f) => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: f.1.to_vec(), gzip: true },
             None => Resposta::falta(),
         }
     }
@@ -248,7 +262,7 @@ impl Ponte {
     /// Os arquivos da tela estão dentro do executável?
     pub fn tela_inteira() -> Result<(), String> {
         for a in ["index.html", "app.js", "estilo.css", "fontes/Inter-500.ttf", "icone.ico", "occt-import-js.wasm"] {
-            if WEB.get_file(a).map_or(0, |f| f.contents().len()) < 500 {
+            if da_tela(a).map_or(0, |f| descomprimir(f.1, f.2).len()) < 500 {
                 return Err(a.to_string());
             }
         }

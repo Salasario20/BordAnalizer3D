@@ -50,7 +50,7 @@ O Rust lê os arquivos e prepara os dados. A tela só desenha e descobre onde fo
 | `src/leitores/ipc2581.rs` | IPC-2581, com planos em negativo | 475 |
 | `src/esquema/` | Esquema do KiCad, do Altium e do Eagle, e a ligação com a placa | 2 240 |
 | `src/geo.rs` e `cobre.rs` | União, diferença, folga e simplificação de polígonos; cobre por camada e rede | 460 |
-| `src/cena.rs` | Formas que a tela desenha em 3D | 215 |
+| `src/cena.rs` | Formas que a tela desenha em 3D, já em triângulos | 400 |
 | `src/dados.rs` | O que o painel **Dados** mostra | 150 |
 | `src/modelos.rs` | Escolhe o modelo 3D de cada componente | 320 |
 | `src/sessao.rs` | A placa aberta, as opções guardadas e os arquivos recentes | 250 |
@@ -62,10 +62,12 @@ O Rust lê os arquivos e prepara os dados. A tela só desenha e descobre onde fo
 ## Da placa ao 3D
 
 1. **Leitura.** Cada formato tem um leitor que produz o mesmo modelo (`Placa`): camadas, trilhas, pads, planos, furos, componentes e serigrafia, em milímetros, com o Y para cima.
-2. **União do cobre.** `cobre::unir` junta, para cada par camada e rede, as trilhas, os pads e os planos em áreas. A união é feita pela biblioteca `i_overlay`, e os pares são calculados em paralelo com `rayon`, os maiores primeiro.
-3. **Cena.** `cena::montar` simplifica as áreas e produz um JSON com **todas** as camadas de cobre, os furos com a rede de cada via, os componentes e a serigrafia. O JSON vai para a tela por um endereço próprio (`/tmp/cena.json`), não dentro da resposta do pedido, porque em placa grande tem vários megabytes.
-4. **Malha por camada.** `palco.js` triangula os polígonos com o algoritmo earcut e monta **uma malha por camada**, não uma por rede. Uma tabela guarda que trecho dos triângulos pertence a cada rede. Assim o cobre de uma placa de 8 camadas custa 8 chamadas de desenho.
-5. **Folhas isolantes.** Cada camada de cobre leva uma folha do substrato com a espessura até a camada seguinte. Empilhadas, as folhas refazem a placa. Separadas, mostram cada camada.
+2. **União do cobre.** `cobre::unir` junta, para cada par camada e rede, as trilhas, os pads e os planos em áreas. A união é feita pela biblioteca `i_overlay`. Cada par é uma tarefa própria do `rayon`, que monta as formas e faz a união; os pares maiores vão primeiro.
+3. **Cena.** `cena::montar` recorta os furos (só os que tocam cada área), simplifica os contornos e **triangula** tudo em paralelo, com a biblioteca `earcut`. O resultado é um arquivo binário (`/tmp/cena.bin`): um índice em JSON com os componentes, os furos e as camadas, seguido dos blocos de posições e índices de cada malha. A tela busca o arquivo uma vez e o programa o tira da memória.
+4. **Malha por camada.** `palco.js` não calcula geometria: cria vistas sobre os blocos recebidos, sem cópia, e entrega à placa de vídeo. Cada camada de cobre é **uma malha**, não uma por rede, e uma tabela guarda que trecho dos triângulos pertence a cada rede. Com a placa fechada, o cobre das camadas de dentro não é desenhado, porque a folha de cima o tapa.
+5. **Folhas isolantes.** Cada camada de cobre leva uma folha do substrato com a espessura até a camada seguinte. A malha da folha é uma só, com 1 mm de altura, esticada em cada camada. Empilhadas, as folhas refazem a placa. Separadas, mostram cada camada.
+6. **Componentes em lotes.** Todas as cópias de uma mesma forma com o mesmo material saem numa chamada de desenho (`InstancedMesh`). Um componente sem modelo 3D é feito de caixas, cilindros e discos esticados, e uma placa inteira usa três formas. Um modelo 3D de verdade tem a cor em cada vértice e no máximo duas malhas, plástico e metal; quinhentos capacitores iguais custam duas chamadas. Cada lote tem um segundo desenho para os componentes apagados enquanto há seleção.
+7. **Nomes.** Os nomes dos componentes de uma face ficam numa imagem só e são desenhados numa chamada, com tamanho constante na tela.
 
 ### Profundidade das camadas
 
@@ -154,15 +156,39 @@ Os testes conferem o comprimento, as larguras e a contagem de trilhas contra os 
 
 ## Tempos medidos
 
-Medidos em um computador de 2 núcleos, do início do processo até o resultado pronto. É o melhor de três medidas.
+Medidos em um computador de 2 núcleos com `BordAnalizer3D --tempos ARQUIVO`: do início da leitura até a cena pronta para a tela. É o melhor de três medidas. A versão 0.2 foi medida com o mesmo modo, acrescentado ao código dela.
 
-| Placa | Camadas | Trilhas | Leitura e união do cobre | Com a cena 3D | Versão 0.1 (Python), com a cena |
-|---|---|---|---|---|---|
-| bitaxeUltra | 4 | 933 | 0,06 s | 0,13 s | 0,9 s |
-| HackRF One | 4 | 3 817 | 0,20 s | 0,72 s | 2,0 s |
-| Jetson Nano baseboard | 8 | 16 020 | 0,83 s | 1,0 s | 3,4 s |
+| Placa | Camadas | Trilhas | Versão 0.2 | Versão 0.3 | Memória no pico, 0.2 | Memória no pico, 0.3 |
+|---|---|---|---|---|---|---|
+| Sniffer-CAN | 2 | 301 | 0,035 s | 0,032 s | 17 MB | 16 MB |
+| HackRF One | 4 | 3 817 | 0,57 s | 0,18 s | 76 MB | 54 MB |
+| Jetson Nano baseboard | 8 | 16 020 | 0,95 s | 0,32 s | 314 MB | 60 MB |
+| Jetson AGX Thor baseboard (arquivo de 85 MB) | 10 | 47 627 | 4,1 s | 1,3 s | 958 MB | 186 MB |
 
-Na placa de 8 camadas, a cena tem 3,6 MB, a tela leva 0,4 s para montar as malhas e o quadro tem cerca de 297 mil triângulos. Destacar o GND em todas as camadas leva 14 ms. Esses três números foram medidos com desenho 3D por software, sem placa de vídeo.
+Na versão 0.1, em Python, a placa de 8 camadas levava 3,4 s.
+
+A tela, medida com a placa aberta e parada:
+
+| Placa | Chamadas de desenho por quadro, 0.2 | 0.3 | Triângulos por quadro, 0.2 | 0.3 | Tempo da tela para montar o 3D, 0.2 | 0.3 |
+|---|---|---|---|---|---|---|
+| Sniffer-CAN | 124 | 46 | 42 mil | 42 mil | menos de 0,1 s | menos de 0,1 s |
+| HackRF One | 838 | 34 | 348 mil | 297 mil | 0,32 s | menos de 0,1 s |
+| Jetson Nano baseboard | 743 | 40 | 297 mil | 186 mil | 0,30 s | 0,05 s |
+| Jetson AGX Thor baseboard | 2 204 | 46 | 1,08 milhão | 587 mil | 2,4 s | 0,23 s |
+
+As chamadas de desenho e os triângulos são contados pelo próprio three.js e não dependem do computador. O tempo de cada quadro depende da placa de vídeo e **não foi medido em placa de vídeo real**: os testes rodam com desenho 3D por software. Destacar o GND em todas as camadas leva 12 ms na placa de 8 camadas e 37 ms na de 10.
+
+### De onde veio o ganho da versão 0.3
+
+| Mudança | Efeito |
+|---|---|
+| O leitor do KiCad não copia mais cada item do arquivo: os textos apontam para o próprio arquivo lido, e cada `(xy x y)` vira dois números | Leitura 2 vezes mais rápida e um terço da memória |
+| Do primeiro nível do arquivo só os itens pequenos ficam lidos. Trilhas, vias, planos e componentes são lidos em paralelo, na hora de usar | A memória deixa de crescer com o tamanho do arquivo |
+| Só os furos que tocam uma área entram no recorte dela, e o recorte roda em paralelo | Preparo da cena 4 a 6 vezes mais rápido |
+| Uma tarefa por par camada e rede na união do cobre | A união passa a usar todos os núcleos. Antes, a lista ordenada por tamanho deixava o peso num núcleo só |
+| Triangulação em Rust, em paralelo, e cena em binário | A tela monta o 3D em um décimo do tempo |
+| Componentes em lotes instanciados, nomes numa imagem só, cobre interno oculto com a placa fechada | De centenas ou milhares de chamadas de desenho para cerca de 40 |
+| Arquivos da tela guardados em gzip dentro do executável e entregues comprimidos | Executável de 15 MB para 10 MB |
 
 ### Onde está o trabalho pesado
 
@@ -171,7 +197,8 @@ Na placa de 8 camadas, a cena tem 3,6 MB, a tela leva 0,4 s para montar as malha
 | Leitura dos arquivos de placa e de esquema | Rust |
 | União do cobre, folgas e planos em negativo | Rust (`i_overlay`), em paralelo |
 | Ligação do esquema com a placa e dados dos painéis | Rust |
-| Triangulação e desenho | JavaScript compilado pelo motor do navegador embutido, e GPU |
+| Recorte dos furos, simplificação e triangulação | Rust (`i_overlay` e `earcut`), em paralelo |
+| Desenho | Placa de vídeo, com as malhas entregues prontas. O JavaScript só organiza a cena |
 | Conversão dos modelos STEP | OpenCascade em WebAssembly, fora da linha da tela |
 
 ## Conferência contra a versão em Python
@@ -208,4 +235,4 @@ A comparação pode ser repetida com `tools/comparar_versoes.py`.
 | Sem Gerber e sem boardview de assistência técnica | Gerber não traz componentes nem redes. Os formatos de boardview não têm leitor |
 | Esquema do KiCad 5 ou anterior | O formato antigo não tem leitor |
 | No máximo 200 folhas de esquema | Limite de proteção contra arquivos com defeito |
-| A triangulação do cobre é feita na tela | É rápida o bastante (0,4 s na placa de 8 camadas). Pode passar para o Rust se uma placa maior mostrar necessidade |
+| O tempo de cada quadro não foi medido em placa de vídeo real | Os testes rodam sem placa de vídeo. A contagem de chamadas de desenho e de triângulos é exata; os quadros por segundo dependem do computador |
