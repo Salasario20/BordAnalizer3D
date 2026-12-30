@@ -99,6 +99,7 @@ pub fn ler(t: &str) -> Result<No<'_>, i32> {
 }
 
 /// Leitura para a placa: descarta as listas que começam por uma das palavras de `fora` (identificadores que o leitor não usa) e guarda cada `(xy x y)` como dois números.
+#[cfg(test)]
 pub fn ler_sem<'a>(t: &'a str, fora: &[&str]) -> Result<No<'a>, i32> {
     ler_com(t, fora, true)
 }
@@ -188,6 +189,154 @@ fn ler_com<'a>(t: &'a str, fora: &[&str], pontos: bool) -> Result<No<'a>, i32> {
     pilha.pop().unwrap().into_iter().next().ok_or(2)
 }
 
+/// Onde termina a lista que começa em `i` (um parêntese aberto), respeitando os textos entre aspas.
+fn fim_da_lista(b: &[u8], mut i: usize) -> Result<usize, i32> {
+    let mut fundo = 0usize;
+    while i < b.len() {
+        match b[i] {
+            b'(' => fundo += 1,
+            b')' => {
+                fundo -= 1;
+                if fundo == 0 {
+                    return Ok(i + 1);
+                }
+            }
+            b'"' => {
+                i += 1;
+                loop {
+                    match *b.get(i).ok_or(2)? {
+                        b'"' => break,
+                        b'\\' => i += 2,
+                        _ => i += 1,
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    Err(2)
+}
+
+/// O arquivo da placa dividido pelos itens do primeiro nível. Só os itens pequenos de `leves` ficam lidos; os de `pesados` (trilhas, planos, componentes) guardam o trecho do texto e são lidos na hora de usar, um de cada vez.
+/// Assim a memória não cresce com o tamanho do arquivo, e os trechos podem ser lidos em paralelo.
+pub struct Partes<'a> {
+    pub raiz: No<'a>,
+    trechos: Vec<(&'a str, &'a str)>,
+    fora: Vec<&'static str>,
+}
+
+impl<'a> Partes<'a> {
+    /// Os trechos dos itens cujo nome passa em `quer`, na ordem do arquivo.
+    pub fn trechos<'b>(&'b self, quer: impl Fn(&str) -> bool + 'b) -> impl Iterator<Item = &'a str> + 'b {
+        self.trechos.iter().filter(move |(n, _)| quer(n)).map(|(_, t)| *t)
+    }
+    /// Lê um trecho. Já foi conferido na divisão: os parênteses fecham.
+    pub fn ler(&self, trecho: &'a str) -> No<'a> {
+        ler_com(trecho, &self.fora, true).unwrap_or(No::L(vec![]))
+    }
+}
+
+/// Divide o arquivo. Erros como em `ler`.
+pub fn partes<'a>(t: &'a str, fora: &[&'static str], leve: impl Fn(&str) -> bool, pesado: impl Fn(&str) -> bool) -> Result<Partes<'a>, i32> {
+    let b = t.as_bytes();
+    let branco = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let mut i = 0;
+    while i < b.len() && b[i] != b'(' {
+        if b[i] == b')' {
+            return Err(1);
+        }
+        if !branco(b[i]) {
+            // texto solto antes da primeira lista: a leitura comum decide
+            return ler_com(t, fora, true).map(|raiz| Partes { raiz, trechos: vec![], fora: fora.to_vec() });
+        }
+        i += 1;
+    }
+    if i >= b.len() {
+        return Err(2);
+    }
+    i += 1;
+    let (mut raiz, mut trechos) = (Vec::new(), Vec::new());
+    loop {
+        while i < b.len() && branco(b[i]) {
+            i += 1;
+        }
+        match *b.get(i).ok_or(2)? {
+            b')' => {
+                i += 1;
+                break;
+            }
+            b'(' => {
+                let fim = fim_da_lista(b, i)?;
+                let mut k = i + 1;
+                while k < fim && branco(b[k]) {
+                    k += 1;
+                }
+                let ini = k;
+                while k < fim && !branco(b[k]) && !matches!(b[k], b'(' | b')' | b'"') {
+                    k += 1;
+                }
+                let nome = &t[ini..k];
+                if pesado(nome) {
+                    trechos.push((nome, &t[i..fim]));
+                } else if leve(nome) {
+                    raiz.push(ler_com(&t[i..fim], fora, true)?);
+                }
+                i = fim;
+            }
+            _ => {
+                // palavra ou texto solto no primeiro nível
+                let ini = i;
+                if b[i] == b'"' {
+                    i += 1;
+                    loop {
+                        match *b.get(i).ok_or(2)? {
+                            b'"' => break,
+                            b'\\' => i += 2,
+                            _ => i += 1,
+                        }
+                    }
+                    i += 1;
+                } else {
+                    while i < b.len() && !branco(b[i]) && !matches!(b[i], b'(' | b')' | b'"') {
+                        i += 1;
+                    }
+                }
+                raiz.push(ler_com(&t[ini..i], fora, false)?);
+            }
+        }
+    }
+    // depois da primeira lista: parêntese sobrando ou lista cortada ainda são erro
+    let mut fundo = 0i64;
+    while i < b.len() {
+        match b[i] {
+            b'(' => fundo += 1,
+            b')' => {
+                fundo -= 1;
+                if fundo < 0 {
+                    return Err(1);
+                }
+            }
+            b'"' => {
+                i += 1;
+                loop {
+                    match *b.get(i).ok_or(2)? {
+                        b'"' => break,
+                        b'\\' => i += 2,
+                        _ => i += 1,
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if fundo != 0 {
+        return Err(2);
+    }
+    Ok(Partes { raiz: No::L(raiz), trechos, fora: fora.to_vec() })
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -208,6 +357,13 @@ mod testes {
         assert_eq!(ler("(at 1 2)").map(|n| n.itens().len()), Ok(3));
         let r = ler_sem("(a (uuid \"1\") (b (tstamp 2) 3) uuid)", &["uuid", "tstamp"]).unwrap();
         assert_eq!((r.itens().len(), r.um("b").unwrap().itens().len(), r.s(2)), (3, 2, "uuid"));
+        let p = partes("(k v (a 1) (b (c \")\") 2) \"x y\" (d) (b 3))", &[], |n| n == "a", |n| n == "b").unwrap();
+        assert_eq!((p.raiz.itens().len(), p.raiz.s(0), p.raiz.s(3), p.raiz.num("a", 0.0)), (4, "k", "x y", 1.0));
+        let l: Vec<No> = p.trechos(|n| n == "b").map(|t| p.ler(t)).collect();
+        assert_eq!((l.len(), l[0].um("c").unwrap().s(1), l[1].f(1)), (2, ")", 3.0));
+        for (t, e) in [("(a))", 1), ("(a (b)", 2), ("(a \"b", 2), ("", 2), (")", 1), ("(a) (b", 2), ("(a (b \"c)", 2)] {
+            assert_eq!(partes(t, &[], |_| true, |_| false).err(), Some(e), "{t}");
+        }
         let r = ler_sem("(pts (xy 1.5 -2) (xy a 3) (xy 1 2 3))", &[]).unwrap();
         assert_eq!((r.itens()[1].nome(), r.itens()[1].f(1), r.itens()[1].f(2), r.itens()[2].f(1), r.itens()[3].itens().len()), ("xy", 1.5, -2.0, 0.0, 4));
     }

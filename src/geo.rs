@@ -105,6 +105,14 @@ pub fn diferenca(a: &Area, b: &Area) -> Area {
     a.overlay(b, OverlayRule::Difference, FillRule::NonZero)
 }
 
+/// Como `diferenca`, mas passa a área pelo mesmo acerto mesmo quando não há o que tirar.
+pub fn recortar(a: &Area, b: &Area) -> Area {
+    if a.is_empty() {
+        return a.clone();
+    }
+    a.overlay(b, OverlayRule::Difference, FillRule::NonZero)
+}
+
 pub fn intersecao(a: &Area, b: &Area) -> Area {
     if a.is_empty() || b.is_empty() {
         return vec![];

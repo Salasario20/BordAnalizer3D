@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
+use rayon::prelude::*;
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -155,23 +156,28 @@ pub fn profundidades(placa: &Placa) -> Vec<f64> {
 
 pub fn montar(placa: &Placa, cobre: &BTreeMap<Chave, Area>) -> Value {
     let cat = Catalogo::novo(placa);
-    let corte = geo::unir(placa.furos.iter().filter(|x| x.diametro >= 0.8).map(|x| vec![geo::circulo_em([x.x, x.y], x.diametro, 32)]).collect());
-    let menos_furos = |a: &Area| if corte.is_empty() { a.clone() } else { geo::diferenca(a, &corte) };
+    // só os furos que tocam a área entram no recorte dela: a maioria das redes não tem furo grande por perto
+    let furos: Vec<(geo::Anel, [f64; 4])> = placa.furos.iter().filter(|x| x.diametro >= 0.8).map(|x| (geo::circulo_em([x.x, x.y], x.diametro, 32), [x.x - x.diametro / 2.0, x.y - x.diametro / 2.0, x.x + x.diametro / 2.0, x.y + x.diametro / 2.0])).collect();
+    let menos_furos = |a: &Area| -> Area {
+        if furos.is_empty() {
+            return a.clone();
+        }
+        let Some(l) = geo::limites(a) else { return a.clone() };
+        let perto: Vec<geo::Poligono> = furos.iter().filter(|(_, f)| f[0] <= l[2] && f[2] >= l[0] && f[1] <= l[3] && f[3] >= l[1]).map(|(c, _)| vec![c.clone()]).collect();
+        geo::recortar(a, &geo::unir(perto))
+    };
     let mut base = menos_furos(&geo::de_contorno(&placa.contorno, &[]));
     for r in &placa.recortes {
         base = geo::diferenca(&base, &geo::de_contorno(r, &[]));
     }
     let nomes = placa.nomes_dos_cobres();
     let n = nomes.len();
-    let mut camadas_de_cobre: Vec<Value> = vec![];
-    for ((cam, rede), area) in cobre {
-        let Some(i) = nomes.iter().position(|x| x == cam) else { continue };
+    let camadas_de_cobre: Vec<Value> = cobre.par_iter().filter_map(|((cam, rede), area)| {
+        let i = nomes.iter().position(|x| x == cam)?;
         // as camadas de dentro aceitam um contorno mais simples
         let p = polis(&menos_furos(area), if i == 0 || i == n - 1 { 0.008 } else { 0.015 });
-        if !p.is_empty() {
-            camadas_de_cobre.push(json!({"rede": rede, "ordem": i, "polis": p}));
-        }
-    }
+        (!p.is_empty()).then(|| json!({"rede": rede, "ordem": i, "polis": p}))
+    }).collect();
     let vias: HashSet<(i64, i64)> = placa.furos.iter().filter(|x| x.diametro < 0.8).map(|x| centesimos(x.x, x.y)).collect();
     let mut pads: Vec<Value> = vec![];
     for (face, cam) in [("topo", nomes.first()), ("base", nomes.last())] {

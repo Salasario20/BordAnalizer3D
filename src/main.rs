@@ -60,17 +60,19 @@ fn tempos(arquivo: &str) {
         Err(e) => return imprimir(&serde_json::json!({ "erro": e.0 }).to_string()),
     };
     let ler = ms(t0);
+    let pico = || std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmHWM:").and_then(|v| v.split_whitespace().next().and_then(|n| n.parse::<u64>().ok())))).map(|kb| kb / 1024);
+    let pico_ler = pico();
     let t = Instant::now();
     let cobre = cobre::unir(&placa);
     let unir = ms(t);
+    let pico_unir = pico();
     let t = Instant::now();
     let c = cena::montar(&placa, &cobre);
     let cena = ms(t);
     let t = Instant::now();
     let bytes = serde_json::to_vec(&c).map_or(0, |b| b.len());
     let gravar = ms(t);
-    let pico = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmHWM:").and_then(|v| v.split_whitespace().next().and_then(|n| n.parse::<u64>().ok())))).map(|kb| kb / 1024);
-    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "gravar_ms": gravar, "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_MB": pico}).to_string());
+    imprimir(&serde_json::json!({"ler_ms": ler, "unir_cobre_ms": unir, "cena_ms": cena, "gravar_ms": gravar, "total_ms": ms(t0), "cena_bytes": bytes, "trilhas": placa.trilhas.len(), "pads": placa.pads.len(), "malhas": placa.malhas.len(), "pico_ler_MB": pico_ler, "pico_unir_MB": pico_unir, "pico_MB": pico()}).to_string());
     let _ = std::fs::remove_dir_all(&tmp);
 }
 
