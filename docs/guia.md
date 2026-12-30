@@ -17,6 +17,7 @@
 11. [Atalhos](#11-atalhos)
 12. [Mensagens e o que fazer](#12-mensagens-e-o-que-fazer)
 13. [Onde o programa guarda os dados](#13-onde-o-programa-guarda-os-dados)
+14. [Desempenho](#14-desempenho)
 
 ## 1. Abrir uma placa
 
@@ -236,7 +237,54 @@ Pasta `%APPDATA%\BordAnalizer3D` (no Linux, `~/.config/BordAnalizer3D`):
 | `recentes.json` | As últimas 6 placas abertas |
 | `esquemas.json` | O esquema escolhido à mão para cada placa |
 | `pecas3d/` | Modelos 3D já convertidos, para abrir mais rápido na próxima vez |
-| `registro.txt`, `registro-anterior.txt` | Mensagens da última e da penúltima abertura |
+| `registro.txt`, `registro-anterior.txt` | Mensagens da última e da penúltima abertura, com o tempo que cada placa levou para abrir |
 | `navegador/` | Dados do WebView2 (memória temporária da tela) |
 
 Nenhum arquivo é criado ou alterado na pasta do projeto.
+
+## 14. Desempenho
+
+A partir da versão 0.3 o programa abre as placas em cerca de um terço do tempo da versão 0.2 e usa bem menos memória. Nada muda na forma de usar.
+
+### Quanto tempo leva
+
+Medido em um computador de 2 núcleos, da leitura do arquivo até a placa pronta para a tela:
+
+| Placa | Tempo | Memória |
+|---|---|---|
+| 2 camadas, 301 trilhas | 0,03 s | 16 MB |
+| 4 camadas, 3 817 trilhas | 0,18 s | 54 MB |
+| 8 camadas, 16 020 trilhas | 0,32 s | 60 MB |
+| 10 camadas, 47 627 trilhas, arquivo de 85 MB | 1,3 s | 186 MB |
+
+Com mais núcleos o tempo é menor, porque a leitura, a união do cobre e a preparação do 3D rodam em paralelo.
+
+### Como ver o tempo no seu computador
+
+Cada placa aberta deixa uma linha no arquivo `registro.txt` da pasta de dados:
+
+```
+[tela] placa aberta: 43 componentes, 2 camadas no 3D, esquema carregado; leitura 45 ms, cena 18 ms, tela 46 ms
+```
+
+| Trecho | O que mede |
+|---|---|
+| `leitura` | Ler o arquivo da placa e unir o cobre de cada rede |
+| `cena` | Preparar o 3D: recortar os furos e dividir o cobre em triângulos |
+| `tela` | Receber o 3D e entregar à placa de vídeo |
+
+A linha anterior a essa, que começa por `[tela] GPU`, informa qual placa de vídeo está em uso.
+
+### O que o programa faz sozinho
+
+- **Componentes iguais são desenhados juntos.** Uma placa com milhares de componentes custa à placa de vídeo quase o mesmo que uma com dezenas.
+- **O cobre das camadas internas só é desenhado quando pode ser visto.** Com as camadas juntas ele fica tapado. Ele aparece ao usar **Separar camadas**, ao desligar **Substrato** ou ao isolar uma camada.
+- **A resolução baixa durante o movimento** quando o computador não consegue manter a imagem fluida, e volta ao normal quando a placa para.
+- **Os modelos 3D entram depois da placa.** A placa aparece primeiro com os componentes em forma simplificada. Um modelo STEP é convertido na primeira vez e fica guardado em `pecas3d/` para as próximas.
+
+### Se a imagem ficar pesada
+
+1. Junte as camadas (**Separar camadas** em 0 %) e mantenha **Substrato** ligado: é a situação com menos cobre para desenhar.
+2. Desligue **Componentes** no painel **Camadas** enquanto examina as trilhas.
+3. Reduza a janela ou recolha o esquema: menos pixels para desenhar.
+4. Confira no `registro.txt` qual placa de vídeo o programa está usando. Em computador com duas placas de vídeo, o Windows permite escolher a de alto desempenho para o programa em **Configurações > Sistema > Tela > Elementos gráficos**.

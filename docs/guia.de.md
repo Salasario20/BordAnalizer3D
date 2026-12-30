@@ -19,6 +19,7 @@ Die Bildschirmfotos zeigen das Programm auf Portugiesisch. Die Bezeichnungen in 
 11. [Tastenkürzel](#11-tastenkürzel)
 12. [Meldungen und was zu tun ist](#12-meldungen-und-was-zu-tun-ist)
 13. [Wo das Programm seine Daten ablegt](#13-wo-das-programm-seine-daten-ablegt)
+14. [Leistung](#14-leistung)
 
 ## 1. Eine Leiterplatte öffnen
 
@@ -238,7 +239,54 @@ Ordner `%APPDATA%\BordAnalizer3D` (unter Linux `~/.config/BordAnalizer3D`):
 | `recentes.json` | Die letzten 6 geöffneten Leiterplatten |
 | `esquemas.json` | Der von Hand gewählte Schaltplan je Leiterplatte |
 | `pecas3d/` | Bereits umgewandelte 3D-Modelle, damit das Öffnen beim nächsten Mal schneller geht |
-| `registro.txt`, `registro-anterior.txt` | Meldungen des letzten und des vorletzten Starts |
+| `registro.txt`, `registro-anterior.txt` | Meldungen des letzten und des vorletzten Starts, mit der Zeit, die jede Leiterplatte zum Öffnen brauchte |
 | `navegador/` | Daten von WebView2 (Zwischenspeicher des Bildschirms) |
 
 Im Projektordner wird keine Datei angelegt oder verändert.
+
+## 14. Leistung
+
+Ab Version 0.3 öffnet das Programm Leiterplatten in etwa einem Drittel der Zeit von Version 0.2 und braucht deutlich weniger Speicher. An der Bedienung ändert sich nichts.
+
+### Wie lange es dauert
+
+Gemessen auf einem Rechner mit 2 Kernen, vom Lesen der Datei bis die Leiterplatte für den Bildschirm bereit ist:
+
+| Leiterplatte | Zeit | Speicher |
+|---|---|---|
+| 2 Lagen, 301 Leiterbahnen | 0,03 s | 16 MB |
+| 4 Lagen, 3 817 Leiterbahnen | 0,18 s | 54 MB |
+| 8 Lagen, 16 020 Leiterbahnen | 0,32 s | 60 MB |
+| 10 Lagen, 47 627 Leiterbahnen, Datei mit 85 MB | 1,3 s | 186 MB |
+
+Mit mehr Kernen ist die Zeit kürzer, weil das Lesen, die Vereinigung des Kupfers und die Vorbereitung der 3D-Ansicht parallel laufen.
+
+### Die Zeit auf dem eigenen Rechner ablesen
+
+Jede geöffnete Leiterplatte hinterlässt eine Zeile in der Datei `registro.txt` im Datenordner. Die Zeile ist auf Portugiesisch geschrieben:
+
+```
+[tela] placa aberta: 43 componentes, 2 camadas no 3D, esquema carregado; leitura 45 ms, cena 18 ms, tela 46 ms
+```
+
+| Teil | Was er misst |
+|---|---|
+| `leitura` | Lesen der Leiterplattendatei und Vereinigen des Kupfers jedes Netzes |
+| `cena` | Vorbereiten der 3D-Ansicht: Bohrungen ausschneiden und das Kupfer in Dreiecke zerlegen |
+| `tela` | Empfangen der 3D-Ansicht und Übergabe an die Grafikkarte |
+
+Die Zeile davor, die mit `[tela] GPU` beginnt, nennt die verwendete Grafikkarte.
+
+### Was das Programm von selbst tut
+
+- **Gleiche Bauteile werden gemeinsam gezeichnet.** Eine Leiterplatte mit Tausenden Bauteilen kostet die Grafikkarte fast dasselbe wie eine mit Dutzenden.
+- **Das Kupfer der Innenlagen wird nur gezeichnet, wenn es zu sehen ist.** Bei geschlossenen Lagen ist es verdeckt. Es erscheint mit **Lagen auseinanderziehen**, beim Ausschalten von **Trägermaterial** oder wenn eine Lage einzeln angezeigt wird.
+- **Die Auflösung sinkt während der Bewegung**, wenn der Rechner das Bild nicht flüssig halten kann, und kehrt zurück, sobald die Leiterplatte stillsteht.
+- **Die 3D-Modelle kommen nach der Leiterplatte.** Die Leiterplatte erscheint zuerst mit vereinfachten Bauteilen. Ein STEP-Modell wird beim ersten Mal umgewandelt und in `pecas3d/` für die nächsten Male aufbewahrt.
+
+### Wenn das Bild schwerfällig wird
+
+1. Die Lagen zusammenführen (**Lagen auseinanderziehen** auf 0 %) und **Trägermaterial** eingeschaltet lassen: So ist am wenigsten Kupfer zu zeichnen.
+2. **Bauteile** im Fenster **Lagen** ausschalten, während die Leiterbahnen untersucht werden.
+3. Das Fenster verkleinern oder den Schaltplan einklappen: weniger Bildpunkte zu zeichnen.
+4. In `registro.txt` nachsehen, welche Grafikkarte das Programm verwendet. Bei einem Rechner mit zwei Grafikkarten lässt sich in Windows unter **Einstellungen > System > Anzeige > Grafik** die leistungsstarke für das Programm wählen.

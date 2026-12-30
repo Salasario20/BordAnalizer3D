@@ -19,6 +19,7 @@ Les captures d'écran montrent le programme en portugais. Les noms employés dan
 11. [Raccourcis](#11-raccourcis)
 12. [Messages et conduite à tenir](#12-messages-et-conduite-à-tenir)
 13. [Où le programme conserve ses données](#13-où-le-programme-conserve-ses-données)
+14. [Performances](#14-performances)
 
 ## 1. Ouvrir une carte
 
@@ -238,7 +239,54 @@ Dossier `%APPDATA%\BordAnalizer3D` (sous Linux, `~/.config/BordAnalizer3D`) :
 | `recentes.json` | Les 6 dernières cartes ouvertes |
 | `esquemas.json` | Le schéma choisi à la main pour chaque carte |
 | `pecas3d/` | Modèles 3D déjà convertis, pour ouvrir plus vite la fois suivante |
-| `registro.txt`, `registro-anterior.txt` | Messages de la dernière et de l'avant-dernière ouverture |
+| `registro.txt`, `registro-anterior.txt` | Messages de la dernière et de l'avant-dernière ouverture, avec le temps d'ouverture de chaque carte |
 | `navegador/` | Données de WebView2 (mémoire temporaire de l'écran) |
 
 Aucun fichier n'est créé ni modifié dans le dossier du projet.
+
+## 14. Performances
+
+À partir de la version 0.3, le programme ouvre les cartes en un tiers environ du temps de la version 0.2 et utilise bien moins de mémoire. Rien ne change dans l'utilisation.
+
+### Combien de temps cela prend
+
+Mesuré sur un ordinateur à 2 cœurs, de la lecture du fichier jusqu'à la carte prête pour l'écran :
+
+| Carte | Temps | Mémoire |
+|---|---|---|
+| 2 couches, 301 pistes | 0,03 s | 16 Mo |
+| 4 couches, 3 817 pistes | 0,18 s | 54 Mo |
+| 8 couches, 16 020 pistes | 0,32 s | 60 Mo |
+| 10 couches, 47 627 pistes, fichier de 85 Mo | 1,3 s | 186 Mo |
+
+Avec plus de cœurs, le temps est plus court, car la lecture, l'union du cuivre et la préparation de la 3D s'exécutent en parallèle.
+
+### Voir le temps sur votre ordinateur
+
+Chaque carte ouverte laisse une ligne dans le fichier `registro.txt` du dossier de données. La ligne est écrite en portugais :
+
+```
+[tela] placa aberta: 43 componentes, 2 camadas no 3D, esquema carregado; leitura 45 ms, cena 18 ms, tela 46 ms
+```
+
+| Partie | Ce qu'elle mesure |
+|---|---|
+| `leitura` | Lire le fichier de la carte et unir le cuivre de chaque équipotentielle |
+| `cena` | Préparer la 3D : découper les trous et diviser le cuivre en triangles |
+| `tela` | Recevoir la 3D et la remettre à la carte graphique |
+
+La ligne précédente, qui commence par `[tela] GPU`, indique la carte graphique utilisée.
+
+### Ce que le programme fait de lui-même
+
+- **Les composants identiques sont dessinés ensemble.** Une carte de plusieurs milliers de composants coûte à la carte graphique presque autant qu'une carte de quelques dizaines.
+- **Le cuivre des couches internes n'est dessiné que lorsqu'il peut être vu.** Couches réunies, il est masqué. Il apparaît avec **Écarter les couches**, en désactivant **Substrat** ou en isolant une couche.
+- **La résolution baisse pendant le mouvement** quand l'ordinateur ne peut pas garder l'image fluide, et revient à la normale quand la carte s'arrête.
+- **Les modèles 3D arrivent après la carte.** La carte apparaît d'abord avec les composants en forme simplifiée. Un modèle STEP est converti la première fois et conservé dans `pecas3d/` pour les suivantes.
+
+### Si l'image devient lourde
+
+1. Réunissez les couches (**Écarter les couches** à 0 %) et gardez **Substrat** activé : c'est la situation où il y a le moins de cuivre à dessiner.
+2. Désactivez **Composants** dans le panneau **Couches** pendant l'examen des pistes.
+3. Réduisez la fenêtre ou repliez le schéma : moins de pixels à dessiner.
+4. Vérifiez dans `registro.txt` quelle carte graphique le programme utilise. Sur un ordinateur à deux cartes graphiques, Windows permet de choisir la plus performante pour le programme dans **Paramètres > Système > Écran > Graphiques**.

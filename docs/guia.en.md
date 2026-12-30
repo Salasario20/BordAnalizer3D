@@ -19,6 +19,7 @@ The screenshots show the program in Portuguese. The names used in this guide are
 11. [Shortcuts](#11-shortcuts)
 12. [Messages and what to do](#12-messages-and-what-to-do)
 13. [Where the program keeps its data](#13-where-the-program-keeps-its-data)
+14. [Performance](#14-performance)
 
 ## 1. Opening a board
 
@@ -238,7 +239,54 @@ Folder `%APPDATA%\BordAnalizer3D` (on Linux, `~/.config/BordAnalizer3D`):
 | `recentes.json` | The last 6 boards opened |
 | `esquemas.json` | The schematic chosen by hand for each board |
 | `pecas3d/` | 3D models already converted, to open faster next time |
-| `registro.txt`, `registro-anterior.txt` | Messages from the last and the previous run |
+| `registro.txt`, `registro-anterior.txt` | Messages from the last and the previous run, with the time each board took to open |
 | `navegador/` | WebView2 data (temporary memory of the screen) |
 
 No file is created or changed in the project folder.
+
+## 14. Performance
+
+From version 0.3 on, the program opens boards in about a third of the time of version 0.2 and uses far less memory. Nothing changes in how it is used.
+
+### How long it takes
+
+Measured on a 2-core computer, from reading the file until the board is ready for the screen:
+
+| Board | Time | Memory |
+|---|---|---|
+| 2 layers, 301 tracks | 0.03 s | 16 MB |
+| 4 layers, 3,817 tracks | 0.18 s | 54 MB |
+| 8 layers, 16,020 tracks | 0.32 s | 60 MB |
+| 10 layers, 47,627 tracks, 85 MB file | 1.3 s | 186 MB |
+
+With more cores the time is shorter, because reading, the copper union and the 3D preparation run in parallel.
+
+### How to see the time on your computer
+
+Each board opened leaves a line in the file `registro.txt` in the data folder. The line is written in Portuguese:
+
+```
+[tela] placa aberta: 43 componentes, 2 camadas no 3D, esquema carregado; leitura 45 ms, cena 18 ms, tela 46 ms
+```
+
+| Part | What it measures |
+|---|---|
+| `leitura` | Reading the board file and merging the copper of each net |
+| `cena` | Preparing the 3D: cutting the holes and splitting the copper into triangles |
+| `tela` | Receiving the 3D and handing it to the graphics card |
+
+The line before it, starting with `[tela] GPU`, tells which graphics card is in use.
+
+### What the program does by itself
+
+- **Identical components are drawn together.** A board with thousands of components costs the graphics card almost the same as one with dozens.
+- **The copper of the inner layers is drawn only when it can be seen.** With the layers together it is covered. It appears when you use **Separate layers**, turn off **Substrate** or isolate a layer.
+- **The resolution drops while moving** when the computer cannot keep the image smooth, and returns to normal when the board stops.
+- **The 3D models come in after the board.** The board appears first with the components in simplified form. A STEP model is converted the first time and kept in `pecas3d/` for the next ones.
+
+### If the image gets heavy
+
+1. Bring the layers together (**Separate layers** at 0 %) and keep **Substrate** on: this is the situation with the least copper to draw.
+2. Turn off **Components** in the **Layers** panel while examining the tracks.
+3. Make the window smaller or collapse the schematic: fewer pixels to draw.
+4. Check in `registro.txt` which graphics card the program is using. On a computer with two graphics cards, Windows lets you choose the high-performance one for the program in **Settings > System > Display > Graphics**.
