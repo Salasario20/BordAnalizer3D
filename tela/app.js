@@ -11,7 +11,7 @@ const n = (v, c = 1) => { const s = Number(v).toFixed(c).replace(/(\.\d*?)0+$/, 
 let lingua = 'pt', catalogo = {};
 const tr = (s, ...v) => { const m = typeof s === 'string' ? s : s.reduce((a, b, i) => `${a}{${i - 1}}${b}`); const x = catalogo[m] ?? m; return v.length ? x.replace(/\{(\d)\}/g, (_, i) => v[i]) : x; };
 
-let palco = null, esq = null, R = null, opcoes = {}, vez = 0, versao = '';
+let palco = null, esq = null, R = null, opcoes = {}, vez = 0, versao = '', tempos = null;
 // a conversa com o programa: pedidos por POST e avisos por uma consulta que fica aberta até haver novidade
 const CHAVE = document.querySelector('meta[name=bord]')?.content || '', CABECALHO = { 'X-Bord': CHAVE };
 const SEM_PROGRAMA = 'O programa não respondeu. Feche esta janela e abra o BordAnalizer3D novamente.';
@@ -45,7 +45,7 @@ const b64 = (u8) => new Promise((ok, no) => { const r = new FileReader(); r.onlo
 // ---------- abrir ----------
 async function abrir(caminho, denovo) {
   const antes = denovo && R ? sel : null, manter = !!(denovo && R);
-  const d = await tentar(manter ? tr('Arquivo alterado. Atualizando…') : tr('Lendo a placa…'), () => pedir('abrir', { caminho: caminho || '' }));
+  const t0 = performance.now(), d = await tentar(manter ? tr('Arquivo alterado. Atualizando…') : tr('Lendo a placa…'), () => pedir('abrir', { caminho: caminho || '' }));
   if (!d || d.cancelado) return;
   const minha = ++vez; if (!$('#fundo').hidden) fechar();
   R = d.resumo; R.refs = new Set(R.pecas.map((p) => p[0])); R.nomes = new Set(R.redes);
@@ -54,12 +54,12 @@ async function abrir(caminho, denovo) {
   await quadro();
   if (palco) {
     if (!manter) { palco.sep = 0; $('#c-sep').value = 0; $('#c-sep-v').textContent = '0 %'; }
-    palco.medir(); await tentar(tr('Montando a visualização 3D…'), async () => palco.montar(await lerCena(d.cena), manter));
+    palco.medir(); const t1 = performance.now(); await tentar(tr('Montando a visualização 3D…'), async () => { const c = await lerCena(d.cena), t2 = performance.now(); palco.montar(c, manter); tempos = { programa: d.ms, baixar: Math.round(t2 - t1), montar: Math.round(performance.now() - t2), total: Math.round(performance.now() - t0) }; });
   }
   pintarCamadas(); arrumarPaineis(); hist.length = 0; sel = null; dadosDaPlaca(); destacar({});
   pecasReais(minha); await carregarEsquema(manter);
   if (minha !== vez) return;
-  if (!manter) pedir('registrar', { texto: `placa aberta: ${R.pecas.length} componentes, ${palco ? palco.camadas.length : 0} camadas no 3D, esquema ${temEsquema ? 'carregado' : 'ausente'}` }).catch(() => {});
+  if (!manter) pedir('registrar', { texto: `placa aberta: ${R.pecas.length} componentes, ${palco ? palco.camadas.length : 0} camadas no 3D, esquema ${temEsquema ? 'carregado' : 'ausente'}; ${tempos ? `leitura ${tempos.programa.ler} ms, cena ${tempos.programa.cena} ms, tela ${tempos.baixar + tempos.montar} ms` : 'sem 3D'}` }).catch(() => {});
   if (manter) recado(tr('Placa atualizada.'));
   if (antes?.tipo === 'peca' && R.refs.has(antes.ref)) selPeca(antes.ref, 'recarga'); else if (antes?.tipo === 'rede' && R.nomes.has(antes.ref)) selRede(antes.ref, 'recarga');
 }
@@ -314,6 +314,6 @@ function desenharRecentes(l) { $('#recentes').hidden = !l.length; $('#lista-rece
   pedir('registrar', { texto: `GPU ${palco ? palco.gpu() : 'sem 3D'}; escala ${devicePixelRatio}` }).catch(() => {});
   desenharRecentes(i.recentes);
   // para os testes e para quem depura pela linha de comando
-  window.bord = { abrir, selPeca, selRede, limpar, voltar, verEsquema, configurar, mudarIdioma, escala, abrirPainel, fechar, pedir, get esq() { return esq; }, get palco() { return palco; }, get R() { return R; }, get sel() { return sel; }, get opcoes() { return opcoes; } };
+  window.bord = { abrir, selPeca, selRede, limpar, voltar, verEsquema, configurar, mudarIdioma, escala, abrirPainel, fechar, pedir, get esq() { return esq; }, get palco() { return palco; }, get R() { return R; }, get sel() { return sel; }, get opcoes() { return opcoes; }, get tempos() { return tempos; } };
   if (i.abrir) abrir(i.abrir);
 })();

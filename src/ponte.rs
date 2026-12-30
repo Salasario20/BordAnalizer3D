@@ -4,7 +4,7 @@
 //! e os arquivos grandes (cena 3D, esquema, modelos) em GET /tmp/<nome>. Na janela do programa esses endereços são atendidos
 //! direto, sem rede; no modo navegador, por um servidor que só escuta no próprio computador.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
@@ -97,13 +97,15 @@ pub struct Ponte {
     nativo: Mutex<Option<Arc<dyn Nativo>>>,
     contato: Mutex<Option<Instant>>,
     vez: AtomicU64,
+    /// o que foi preparado para a tela e ela ainda não buscou
+    prontos: Mutex<HashMap<String, Vec<u8>>>,
 }
 
 impl Ponte {
     pub fn nova(sessao: Sessao, abrir: String, chave: String) -> Arc<Self> {
         let pasta = sessao.tmp.join("tela");
         let _ = std::fs::create_dir_all(&pasta);
-        let p = Arc::new(Ponte { s: sessao, chave, primeiro: Mutex::new(abrir), pasta, fila: Mutex::default(), sinal: Condvar::new(), modelos: Mutex::new(None), passos: Mutex::default(), nativo: Mutex::new(None), contato: Mutex::new(None), vez: AtomicU64::new(1) });
+        let p = Arc::new(Ponte { s: sessao, chave, primeiro: Mutex::new(abrir), pasta, fila: Mutex::default(), sinal: Condvar::new(), modelos: Mutex::new(None), passos: Mutex::default(), nativo: Mutex::new(None), contato: Mutex::new(None), vez: AtomicU64::new(1), prontos: Mutex::default() });
         Self::vigiar(Arc::downgrade(&p));
         p
     }
@@ -218,6 +220,10 @@ impl Ponte {
             if nome.contains(['/', '\\']) || nome.contains("..") {
                 return Resposta::recusa();
             }
+            // a tela busca uma vez só: o bloco sai da memória ao ser entregue
+            if let Some(b) = self.prontos.lock().unwrap().remove(nome) {
+                return Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: b };
+            }
             return match std::fs::read(self.pasta.join(nome)) {
                 Ok(b) => Resposta { estado: 200, tipo: tipo_do_arquivo(nome), corpo: b },
                 Err(_) => Resposta::falta(),
@@ -249,8 +255,9 @@ impl Ponte {
         Ok(())
     }
 
-    fn para_tela(&self, nome: &str, dado: &[u8]) -> Res<String> {
-        std::fs::write(self.pasta.join(nome), dado).map_err(|e| erro!("Não foi possível abrir {0} ({1}).", nome, abrir::motivo(&e)))?;
+    /// Guarda na memória o que a tela vai buscar em seguida e devolve o endereço.
+    fn para_tela(&self, nome: &str, dado: Vec<u8>) -> Res<String> {
+        self.prontos.lock().unwrap().insert(nome.to_string(), dado);
         Ok(format!("/tmp/{nome}?v={}", self.vez.fetch_add(1, Ordering::Relaxed)))
     }
 
@@ -323,11 +330,14 @@ impl Ponte {
                         None => return Ok(json!({"cancelado": true})),
                     }
                 }
+                let t0 = Instant::now();
                 let aberta = self.s.abrir(&caminho, &|t| self.emitir("andamento", json!(t)))?;
+                let ler = t0.elapsed().as_millis() as u64;
                 self.emitir("andamento", json!(t!("Preparando o 3D…")));
-                // em placa grande a cena tem muitos MB: vai por arquivo, não dentro da resposta
-                let c = cena::montar(&aberta.placa, &aberta.cobre);
-                Ok(json!({"resumo": self.s.resumo()?, "cena": self.para_tela("cena.bin", &c.binario())?}))
+                // a cena vai num arquivo binário, já em triângulos, e não dentro da resposta
+                let c = cena::montar(&aberta.placa, &aberta.cobre).binario();
+                let cena = t0.elapsed().as_millis() as u64 - ler;
+                Ok(json!({"resumo": self.s.resumo()?, "cena": self.para_tela("cena.bin", c)?, "ms": {"ler": ler, "cena": cena}}))
             }
             "esquema" => {
                 // desenho do esquema, por arquivo como a cena; sem esquema ao lado da placa, `url` vem vazia
@@ -341,7 +351,7 @@ impl Ponte {
                     }
                 }
                 match self.s.esquema(&caminho)? {
-                    Some(d) => Ok(json!({"url": self.para_tela("esquema.json", &serde_json::to_vec(&d).unwrap_or_default())?})),
+                    Some(d) => Ok(json!({"url": self.para_tela("esquema.json", serde_json::to_vec(&d).unwrap_or_default())?})),
                     None => Ok(json!({"url": ""})),
                 }
             }

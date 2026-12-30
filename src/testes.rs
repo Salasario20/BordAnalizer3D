@@ -405,14 +405,37 @@ fn a_tela_so_conversa_com_a_chave() {
 }
 
 #[test]
+fn os_triangulos_cobrem_a_mesma_area_do_contorno() {
+    let _g = em_portugues();
+    for placa in [sniffer(), quatro()] {
+        let s = Sessao::nova(Some(pasta()));
+        let a = s.abrir(&placa, &|_| {}).unwrap();
+        let erro = cena::montar(&a.placa, &a.cobre).erro_da_malha();
+        assert!(erro < 1e-3, "{placa}: {erro}");
+    }
+}
+
+#[test]
 fn abrir_pela_tela_entrega_a_cena_e_o_esquema() {
     let _g = em_portugues();
     let p = crate::ponte::Ponte::nova(Sessao::nova(Some(pasta())), String::new(), "k".into());
     let d = p.pedir("abrir", &json!({"caminho": sniffer()})).unwrap();
     assert_eq!(d["resumo"]["nome"], "Sniffer-CAN");
     let cena = p.responder("GET", d["cena"].as_str().unwrap(), Some("k"), b"");
-    let c: Value = serde_json::from_slice(&cena.corpo).unwrap();
-    assert!(cena.estado == 200 && c["pecas"].as_array().unwrap().len() > 30);
+    // a cena é binária: marca, tamanho do índice, índice em JSON e os blocos de triângulos
+    assert!(cena.estado == 200 && cena.corpo.starts_with(b"BC3D"));
+    let n = u32::from_le_bytes(cena.corpo[4..8].try_into().unwrap()) as usize;
+    let c: Value = serde_json::from_slice(&cena.corpo[8..8 + n]).unwrap();
+    assert!(c["pecas"].as_array().unwrap().len() > 30 && c["cobre"].as_array().unwrap().len() == 2);
+    let blocos = cena.corpo.len() - 8 - n;
+    for m in c["cobre"].as_array().unwrap().iter().chain([&c["base"]]) {
+        let (pos, idx) = (&m["pos"], &m["idx"]);
+        assert!(idx[1].as_u64().unwrap() % 3 == 0 && idx[1].as_u64().unwrap() > 0 && pos[0].as_u64().unwrap() % 4 == 0);
+        assert!((idx[0].as_u64().unwrap() + 4 * idx[1].as_u64().unwrap()) as usize <= blocos, "bloco dentro do arquivo");
+    }
+    assert!(c["cobre"][0]["faixas"].as_array().unwrap().iter().any(|f| f[0] == "GND"));
+    // a tela busca cada bloco uma vez só
+    assert_eq!(p.responder("GET", d["cena"].as_str().unwrap(), Some("k"), b"").estado, 404);
     let e = p.pedir("esquema", &json!({})).unwrap();
     let esq = p.responder("GET", e["url"].as_str().unwrap(), Some("k"), b"");
     assert!(esq.estado == 200 && serde_json::from_slice::<Value>(&esq.corpo).unwrap()["folhas"].as_array().unwrap().len() == 1);

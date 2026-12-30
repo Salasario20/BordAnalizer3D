@@ -260,7 +260,9 @@ impl<'a> Kicad<'a> {
     /// Aplica `f` a cada item de nome `nome`, em paralelo, e devolve os resultados na ordem do arquivo.
     fn cada<R: Send>(&self, nome: &str, f: impl Fn(&No) -> R + Sync) -> Vec<R> {
         let trechos: Vec<&'a str> = self.partes.trechos(|n| n == nome).collect();
-        trechos.par_iter().with_min_len(64).map(|t| f(&self.item(t))).collect()
+        // os planos têm tamanhos muito diferentes: uma tarefa por item; trilhas e vias são milhares de itens pequenos e vão aos lotes
+        let lote = if nome == "zone" { 1 } else { 256 };
+        trechos.par_chunks(lote).flat_map_iter(|l| l.iter().map(|t| f(&self.item(t))).collect::<Vec<_>>()).collect()
     }
 
     fn rede(&self, no: &No) -> String {

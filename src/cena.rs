@@ -173,7 +173,7 @@ impl Cena {
         // cada camada de cobre numa malha só, com o trecho de cada rede
         let por_camada: Vec<(Vec<f32>, Vec<u32>, Vec<Value>)> = (0..n).into_par_iter().map(|i| {
             let redes: Vec<&(String, usize, Area)> = self.cobre.iter().filter(|c| c.1 == i).collect();
-            let partes: Vec<(Vec<f32>, Vec<u32>)> = redes.par_iter().map(|c| {
+            let partes: Vec<(Vec<f32>, Vec<u32>)> = redes.par_iter().with_max_len(1).map(|c| {
                 let (mut pos, mut idx) = (vec![], vec![]);
                 triangular(&c.2, &mut pos, &mut idx);
                 (pos, idx)
@@ -391,7 +391,7 @@ pub fn montar(placa: &Placa, cobre: &BTreeMap<Chave, Area>) -> Cena {
     }
     let nomes = placa.nomes_dos_cobres();
     let n = nomes.len();
-    let camadas_de_cobre: Vec<(String, usize, Area)> = cobre.par_iter().filter_map(|((cam, rede), area)| {
+    let camadas_de_cobre: Vec<(String, usize, Area)> = cobre.iter().collect::<Vec<_>>().into_par_iter().with_max_len(1).filter_map(|((cam, rede), area)| {
         let i = nomes.iter().position(|x| x == cam)?;
         // as camadas de dentro aceitam um contorno mais simples
         let p = polis(&menos_furos(area), if i == 0 || i == n - 1 { 0.008 } else { 0.015 });
